@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inicio</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 3rem auto; padding: 0 1rem; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #dc2626; color: #fff; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>Bienvenido, {{ usuario.nombre }} {{ usuario.apellido }}</h1>
+  <p>Rol: {{ usuario.rol.nombre }}</p>
+  <p><a href="{{ url_for('tickets.lista') }}">Ver mis tickets</a></p>
+  <form method="post" action="{{ url_for('auth.logout') }}">
+    <button type="submit">Cerrar sesión</button>
+  </form>
+</body>
+</html>
