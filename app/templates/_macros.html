@@ -1,0 +1,11 @@
+{% macro estado_badge(estado) -%}
+<span class="status {{ {'Abierto': 'pending', 'Resuelto': 'done', 'Cerrado': 'done'}.get(estado, '') }}">{{ estado }}</span>
+{%- endmacro %}
+
+{% macro codigo(ticket) -%}MT-{{ '%04d'|format(ticket.id_ticket) }}{%- endmacro %}
+
+{% macro responsables(ticket) -%}
+{%- for p in ticket.participantes if p.tipo_participacion == 'Responsable' -%}
+{{ p.usuario.nombre }} {{ p.usuario.apellido }}{% if not loop.last %}, {% endif %}
+{%- else -%}Sin asignar{%- endfor -%}
+{%- endmacro %}

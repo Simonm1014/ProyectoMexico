@@ -47,16 +47,20 @@ def ticket_autorizado(id_ticket, acciones):
     return ticket
 
 
-@bp.route("/")
-@login_required
-def lista():
-    usuario = usuario_actual()
+def tickets_visibles(usuario):
     query = Ticket.query
     if usuario.rol.nombre != "Administrador":
         query = query.join(TicketParticipante).filter(
             TicketParticipante.id_usuario == usuario.id_usuario
         )
-    tickets = query.order_by(Ticket.id_ticket.desc()).all()
+    return query.order_by(Ticket.id_ticket.desc()).all()
+
+
+@bp.route("/")
+@login_required
+def lista():
+    usuario = usuario_actual()
+    tickets = tickets_visibles(usuario)
     puede_crear = usuario.rol.nombre in ("Solicitante", "Administrador")
     return render_template("tickets.html", tickets=tickets, usuario=usuario,
                            puede_crear=puede_crear)
@@ -79,7 +83,7 @@ def nuevo():
         responsable = db.session.get(Usuario, responsable_id) if responsable_id else None
         if not titulo or len(titulo) > 150 or not responsable or not responsable.estado or responsable.rol.nombre != "Responsable":
             flash("Ingresa un título válido y selecciona un responsable activo.")
-            return render_template("ticket_nuevo.html", responsables=responsables), 400
+            return render_template("ticket_nuevo.html", responsables=responsables, usuario=usuario), 400
         ticket = Ticket(titulo=titulo, descripcion=descripcion, creador=usuario)
         db.session.add(ticket)
         db.session.flush()
@@ -91,7 +95,7 @@ def nuevo():
         ])
         db.session.commit()
         return redirect(url_for("tickets.detalle", id_ticket=ticket.id_ticket))
-    return render_template("ticket_nuevo.html", responsables=responsables)
+    return render_template("ticket_nuevo.html", responsables=responsables, usuario=usuario)
 
 
 @bp.route("/<int:id_ticket>")
@@ -106,7 +110,7 @@ def detalle(id_ticket):
         participante and participante.tipo_participacion == "Responsable"
     )
     return render_template("ticket_detalle.html", ticket=ticket, puede_gestionar=puede_gestionar,
-                           estados=ESTADOS)
+                           estados=ESTADOS, usuario=usuario)
 
 
 @bp.route("/<int:id_ticket>/estado", methods=["POST"])

@@ -1,20 +1,51 @@
-<!doctype html>
-<html lang="es">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Inicio</title>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 3rem auto; padding: 0 1rem; }
-    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #dc2626; color: #fff; cursor: pointer; }
-  </style>
-</head>
-<body>
-  <h1>Bienvenido, {{ usuario.nombre }} {{ usuario.apellido }}</h1>
-  <p>Rol: {{ usuario.rol.nombre }}</p>
-  <p><a href="{{ url_for('tickets.lista') }}">Ver mis tickets</a></p>
-  <form method="post" action="{{ url_for('auth.logout') }}">
-    <button type="submit">Cerrar sesión</button>
-  </form>
-</body>
-</html>
+{% extends "base.html" %}
+{% from "_macros.html" import estado_badge, codigo, responsables %}
+{% block title %}Mi espacio{% endblock %}
+{% block crumb %}Mi espacio{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="date">{{ fecha_hoy }}</p>
+    <h1>Hola, {{ usuario.nombre }}</h1>
+    <p>Sigue tus solicitudes y avísanos si algo necesita atención.</p>
+  </div>
+  {% if puede_crear %}<a class="primary new-request" href="{{ url_for('tickets.nuevo') }}">＋ &nbsp; Nueva solicitud</a>{% endif %}
+</div>
+
+<section class="stats" aria-label="Resumen de solicitudes">
+  <article class="stat-card"><div class="stat-title"><span>Tickets abiertos</span><span class="stat-icon">▣</span></div><div class="stat-value"><strong>{{ resumen.abiertos }}</strong><small>Por resolver</small></div></article>
+  <article class="stat-card"><div class="stat-title"><span>En atención</span><span class="stat-icon">⚒</span></div><div class="stat-value"><strong>{{ resumen.en_progreso }}</strong><small>Con responsable</small></div></article>
+  <article class="stat-card"><div class="stat-title"><span>Resueltos</span><span class="stat-icon">⊙</span></div><div class="stat-value"><strong>{{ resumen.resueltos }}</strong><small>Resueltos o cerrados</small></div></article>
+</section>
+
+<section class="ticket-card" aria-label="Tickets recientes">
+  <div class="ticket-head">
+    <div><h2>Tickets recientes</h2><p>{{ 'Todos los tickets del sistema' if es_admin else 'Solo solicitudes donde participas' }} · {{ tickets|length }} {{ 'ticket' if tickets|length == 1 else 'tickets' }}</p></div>
+    <a class="detail-link" href="{{ url_for('tickets.lista') }}">Ver todos →</a>
+  </div>
+  {% if recientes %}
+  <table class="ticket-table">
+    <thead><tr><th>TICKET</th><th>ESTADO</th><th>RESPONSABLE</th><th>ACCIÓN</th></tr></thead>
+    <tbody>
+    {% for t in recientes %}
+      <tr>
+        <td><div class="ticket-main"><span class="ticket-id">{{ codigo(t) }}</span><strong>{{ t.titulo }}</strong></div><div class="ticket-location">Creado el {{ t.fecha_creacion.strftime('%d/%m/%Y') }}</div></td>
+        <td>{{ estado_badge(t.estado) }}</td>
+        <td>{{ responsables(t) }}</td>
+        <td><a class="detail-link" href="{{ url_for('tickets.detalle', id_ticket=t.id_ticket) }}">Ver detalle →</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">Aún no tienes tickets visibles.{% if puede_crear %} Crea tu primera solicitud con el botón «Nueva solicitud».{% endif %}</p>
+  {% endif %}
+</section>
+
+<div class="bottom-cards">
+  <article class="hint-card"><span class="hint-icon">♧</span><div><h3>Una buena solicitud agiliza la solución</h3><p>Indica la ubicación, describe lo que sucede y asigna al responsable adecuado.</p></div></article>
+  {% if recientes %}
+  <article class="update-card"><small>ÚLTIMO TICKET</small><p>{{ codigo(recientes[0]) }} · {{ recientes[0].titulo }} está «{{ recientes[0].estado }}».</p></article>
+  {% endif %}
+</div>
+{% endblock %}

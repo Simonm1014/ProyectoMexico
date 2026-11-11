@@ -1,9 +1,33 @@
-<!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tickets</title>
-<style>body{font-family:system-ui,sans-serif;max-width:850px;margin:2rem auto;padding:0 1rem}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.65rem;border-bottom:1px solid #ddd}a,button{color:#1d4ed8}nav{display:flex;gap:1rem;margin-bottom:1rem}</style></head>
-<body><nav><a href="{{ url_for('auth.home') }}">Inicio</a>{% if puede_crear %}<a href="{{ url_for('tickets.nuevo') }}">Crear ticket</a>{% endif %}</nav>
-<h1>Tickets</h1><p>Sesión: {{ usuario.nombre }} ({{ usuario.rol.nombre }})</p>
-{% if tickets %}<table><thead><tr><th>ID</th><th>Título</th><th>Estado</th><th>Participantes</th></tr></thead><tbody>
-{% for ticket in tickets %}<tr><td>{{ ticket.id_ticket }}</td><td><a href="{{ url_for('tickets.detalle', id_ticket=ticket.id_ticket) }}">{{ ticket.titulo }}</a></td><td>{{ ticket.estado }}</td><td>{% for p in ticket.participantes %}{{ p.usuario.nombre }} {{ p.usuario.apellido }} ({{ p.tipo_participacion }}){% if not loop.last %}, {% endif %}{% endfor %}</td></tr>{% endfor %}
-</tbody></table>{% else %}<p>No hay tickets visibles para tu cuenta.</p>{% endif %}
-<form method="post" action="{{ url_for('auth.logout') }}"><button type="submit">Cerrar sesión</button></form></body></html>
+{% extends "base.html" %}
+{% from "_macros.html" import estado_badge, codigo, responsables %}
+{% block title %}{{ 'Todos los tickets' if es_admin else 'Mis tickets' }}{% endblock %}
+{% block crumb %}{{ 'Todos los tickets' if es_admin else 'Mis tickets' }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ 'Todos los tickets' if es_admin else 'Mis tickets' }}</h1>
+    <p>{{ 'Vista de administrador: todos los tickets del sistema.' if es_admin else 'Solicitudes donde participas.' }}</p>
+  </div>
+  {% if puede_crear %}<a class="primary new-request" href="{{ url_for('tickets.nuevo') }}">＋ &nbsp; Nueva solicitud</a>{% endif %}
+</div>
+
+<section class="ticket-card" aria-label="Listado de tickets">
+  {% if tickets %}
+  <table class="ticket-table">
+    <thead><tr><th>TICKET</th><th>ESTADO</th><th>PARTICIPANTES</th><th>ACCIÓN</th></tr></thead>
+    <tbody>
+    {% for t in tickets %}
+      <tr>
+        <td><div class="ticket-main"><span class="ticket-id">{{ codigo(t) }}</span><strong>{{ t.titulo }}</strong></div><div class="ticket-location">Creado el {{ t.fecha_creacion.strftime('%d/%m/%Y') }}</div></td>
+        <td>{{ estado_badge(t.estado) }}</td>
+        <td>{% for p in t.participantes %}{{ p.usuario.nombre }} {{ p.usuario.apellido }} ({{ p.tipo_participacion }}){% if not loop.last %}, {% endif %}{% endfor %}</td>
+        <td><a class="detail-link" href="{{ url_for('tickets.detalle', id_ticket=t.id_ticket) }}">Ver detalle →</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">No hay tickets visibles para tu cuenta.</p>
+  {% endif %}
+</section>
+{% endblock %}

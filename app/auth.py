@@ -1,3 +1,4 @@
+from datetime import datetime
 from functools import wraps
 from flask import (Blueprint, abort, flash, jsonify, redirect, render_template,
                    request, session, url_for)
@@ -41,6 +42,16 @@ def permiso_requerido(nombre_permiso):
             return vista(*args, **kwargs)
         return protegida
     return decorar
+
+
+_DIAS = ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
+_MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+          "septiembre", "octubre", "noviembre", "diciembre")
+
+
+def _fecha_larga():
+    hoy = datetime.now()
+    return f"{_DIAS[hoy.weekday()]}, {hoy.day} de {_MESES[hoy.month - 1]} de {hoy.year}"
 
 
 @bp.route("/login", methods=["GET", "POST"])
@@ -90,5 +101,14 @@ def logout():
 @bp.route("/")
 @login_required
 def home():
+    from .tickets import tickets_visibles  # import local: evita el ciclo auth <-> tickets
+
     usuario = usuario_actual()
-    return render_template("home.html", usuario=usuario)
+    tickets = tickets_visibles(usuario)
+    resumen = {
+        "abiertos": sum(t.estado == "Abierto" for t in tickets),
+        "en_progreso": sum(t.estado == "En progreso" for t in tickets),
+        "resueltos": sum(t.estado in ("Resuelto", "Cerrado") for t in tickets),
+    }
+    return render_template("home.html", usuario=usuario, tickets=tickets,
+                           recientes=tickets[:5], resumen=resumen, fecha_hoy=_fecha_larga())
