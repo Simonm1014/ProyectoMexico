@@ -1,6 +1,14 @@
-# HU-01, HU-02 y HU-03 — Aplicación integrada
+# HU-01 a HU-05 — Aplicación integrada
 
-Carpeta reducida y lista para exportar. Integra autenticación y gestión de cuentas de HU-01, autorización por rol y participación en tickets de HU-02, y administración de usuarios y roles de HU-03.
+Integra autenticación (HU-01), autorización por rol y participación en tickets (HU-02), administración de usuarios y roles (HU-03), y registro de tickets de mantenimiento (HU-05).
+
+## Registro de tickets (HU-05)
+
+Solicitantes y administradores pueden crear tickets para equipos activos. El formulario registra el título y la situación, toma al solicitante de la sesión autenticada, y requiere quién detectó el problema, prioridad, equipo y responsable activo. Cada ticket obtiene al crearse un folio único e inmutable (`MT-` más un identificador aleatorio); la fecha y el estado inicial se generan en el servidor.
+
+Se permite adjuntar un archivo JPG, PNG o PDF de hasta 10 MB. El servidor valida extensión, firma del contenido y tamaño, renombra el archivo con un identificador aleatorio y lo guarda fuera de `static/`. La descarga se sirve mediante una ruta que comprueba primero los permisos del participante. Los archivos se guardan por defecto en `instance/ticket_uploads/`; no se deben publicar ni mover a una carpeta pública.
+
+Las prioridades iniciales son Baja, Media, Alta y Urgente. El catálogo mínimo de equipos contiene código, nombre, área, ubicación y estado activo; `seed.py` agrega equipos ficticios de demostración sin duplicarlos.
 
 ## Permisos
 
@@ -18,8 +26,8 @@ Solo los roles que tengan el permiso persistido `gestionar_usuarios` pueden cons
 
 1. Copia `.env.example` a `.env` y completa el usuario, contraseña y puerto de PostgreSQL. Configura también un valor aleatorio para `SECRET_KEY`. No exportes ni compartas `.env`.
 2. La URI del ejemplo ya utiliza la base `Mexico`. Si las credenciales contienen caracteres especiales, codifícalos en formato URL.
-3. Si la base todavía no tiene el esquema, ejecuta `schema.sql` conectado a `Mexico`. El script crea solo las tablas que falten, inserta roles y permisos sin duplicarlos, y asigna permisos a cada rol.
-4. Ejecuta `seed.py` para insertar las cuentas de demostración. Es idempotente. Las cuentas usan `Clave123`; elimina o cambia esas cuentas antes de cualquier uso real.
+3. Ejecuta `schema.sql` conectado a `Mexico`. El script crea las tablas que falten y completa los campos de HU-05 en las bases existentes, conservando los tickets históricos y asignándoles su folio.
+4. Ejecuta `seed.py` para insertar las cuentas y equipos ficticios de demostración. Es idempotente. Las cuentas usan `Clave123`; elimina o cambia esas cuentas antes de cualquier uso real.
 
 ## Ejecutar usando el entorno virtual ya establecido
 
@@ -41,9 +49,9 @@ python -m pytest -q
 ## Contenido exportable
 
 - `app/`: autenticación, modelos, permisos, gestión de usuarios, tickets y plantillas.
-- `schema.sql`: esquema mínimo PostgreSQL requerido por las tres historias.
-- `seed.py`: usuarios de demostración.
-- `tests/`: pruebas de HU-01, HU-02 y HU-03 con SQLite temporal.
+- `schema.sql`: esquema PostgreSQL para autenticación, permisos, tickets, equipos y evidencias.
+- `seed.py`: usuarios y equipos ficticios de demostración.
+- `tests/`: pruebas de autenticación, autorización, usuarios y registro de tickets con SQLite temporal.
 - `requirements.txt`: dependencias requeridas.
 - `.env.example`: plantilla sin credenciales.
 

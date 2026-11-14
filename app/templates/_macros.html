@@ -2,7 +2,7 @@
 <span class="status {{ {'Abierto': 'pending', 'Resuelto': 'done', 'Cerrado': 'done'}.get(estado, '') }}">{{ estado }}</span>
 {%- endmacro %}
 
-{% macro codigo(ticket) -%}MT-{{ '%04d'|format(ticket.id_ticket) }}{%- endmacro %}
+{% macro codigo(ticket) -%}{{ ticket.folio or 'MT-' ~ '%04d'|format(ticket.id_ticket) }}{%- endmacro %}
 
 {% macro responsables(ticket) -%}
 {%- for p in ticket.participantes if p.tipo_participacion == 'Responsable' -%}

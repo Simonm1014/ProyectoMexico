@@ -1,5 +1,5 @@
 from app import create_app, db
-from app.models import Usuario, Rol
+from app.models import Equipo, Usuario, Rol
 
 app = create_app()
 
@@ -13,6 +13,13 @@ DATOS = [
     ("Rafael", "Retirado", "retirado@test.com", False, "Responsable"),
 ]
 
+EQUIPOS = [
+    ("EQ-001", "Bomba de agua", "Servicios generales", "Cuarto de máquinas"),
+    ("EQ-002", "Aire acondicionado", "Administración", "Edificio principal"),
+    ("EQ-003", "Tablero eléctrico", "Mantenimiento", "Planta baja"),
+    ("EQ-004", "Elevador", "Servicios generales", "Edificio principal"),
+]
+
 with app.app_context():
     roles = {r.nombre: r for r in Rol.query.all()}
     if not roles:
@@ -24,5 +31,9 @@ with app.app_context():
                         estado=estado, id_rol=roles[rol].id_rol)
             u.set_password("Clave123")
             db.session.add(u)
+    for codigo, nombre, area, ubicacion in EQUIPOS:
+        if not Equipo.query.filter_by(codigo=codigo).first():
+            db.session.add(Equipo(codigo=codigo, nombre=nombre, area=area,
+                                  ubicacion=ubicacion, activo=True))
     db.session.commit()
-    print("Usuarios de prueba listos.")
+    print("Usuarios y equipos de demostración listos.")

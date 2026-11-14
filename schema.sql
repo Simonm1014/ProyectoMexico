@@ -30,14 +30,37 @@ CREATE TABLE IF NOT EXISTS usuarios (
     fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS equipos (
+    id_equipo SERIAL PRIMARY KEY,
+    codigo VARCHAR(30) NOT NULL UNIQUE,
+    nombre VARCHAR(120) NOT NULL,
+    area VARCHAR(100) NOT NULL,
+    ubicacion VARCHAR(150) NOT NULL,
+    activo BOOLEAN NOT NULL DEFAULT TRUE
+);
+
 CREATE TABLE IF NOT EXISTS tickets (
     id_ticket SERIAL PRIMARY KEY,
+    folio VARCHAR(40) NOT NULL,
     titulo VARCHAR(150) NOT NULL,
     descripcion TEXT,
+    detectado_por VARCHAR(100),
+    prioridad VARCHAR(20),
     estado VARCHAR(30) NOT NULL DEFAULT 'Abierto',
     fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    creado_por INTEGER NOT NULL REFERENCES usuarios(id_usuario)
+    creado_por INTEGER NOT NULL REFERENCES usuarios(id_usuario),
+    id_equipo INTEGER REFERENCES equipos(id_equipo)
 );
+
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS folio VARCHAR(40);
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS detectado_por VARCHAR(100);
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS prioridad VARCHAR(20);
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS id_equipo INTEGER REFERENCES equipos(id_equipo);
+UPDATE tickets
+SET folio = 'MT-' || LPAD(id_ticket::text, GREATEST(4, LENGTH(id_ticket::text)), '0')
+WHERE folio IS NULL;
+ALTER TABLE tickets ALTER COLUMN folio SET NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS tickets_folio_unique ON tickets (folio);
 
 CREATE TABLE IF NOT EXISTS ticket_participantes (
     id_ticket INTEGER NOT NULL REFERENCES tickets(id_ticket),
@@ -45,6 +68,16 @@ CREATE TABLE IF NOT EXISTS ticket_participantes (
     tipo_participacion VARCHAR(30) NOT NULL
         CHECK (tipo_participacion IN ('Solicitante', 'Responsable')),
     PRIMARY KEY (id_ticket, id_usuario)
+);
+
+CREATE TABLE IF NOT EXISTS ticket_adjuntos (
+    id_adjunto SERIAL PRIMARY KEY,
+    id_ticket INTEGER NOT NULL REFERENCES tickets(id_ticket),
+    nombre_original VARCHAR(255) NOT NULL,
+    nombre_archivo VARCHAR(80) NOT NULL UNIQUE,
+    tipo_mime VARCHAR(40) NOT NULL,
+    tamano INTEGER NOT NULL CHECK (tamano > 0 AND tamano <= 10485760),
+    fecha_creacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 INSERT INTO roles (nombre, descripcion) VALUES

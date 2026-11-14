@@ -6,19 +6,35 @@
   <div>
     <a class="back-link" href="{{ url_for('tickets.lista') }}">← Volver a tickets</a>
     <h1>Nueva solicitud</h1>
-    <p>Describe lo que sucede y asigna un responsable activo.</p>
+    <p>Registra la situación, el equipo afectado y la prioridad.</p>
   </div>
 </div>
 
-<form class="form-card" method="post">
+<form class="form-card" method="post" enctype="multipart/form-data">
+  <p class="meta">Solicitante: <strong>{{ usuario.nombre }} {{ usuario.apellido }}</strong></p>
+  <label class="field"><span>Equipo *</span>
+    <select id="equipo_id" name="equipo_id" required>
+      <option value="">Selecciona un equipo activo</option>
+      {% for e in equipos %}<option value="{{ e.id_equipo }}">{{ e.codigo }} · {{ e.nombre }} — {{ e.area }}</option>{% endfor %}
+    </select>
+    {% if not equipos %}<small>No hay equipos activos disponibles. Contacta a administración.</small>{% endif %}
+  </label>
   <label class="field"><span>Título *</span><input id="titulo" name="titulo" maxlength="150" required autofocus></label>
-  <label class="field"><span>Descripción</span><textarea id="descripcion" name="descripcion" placeholder="Ubicación, qué sucede y desde cuándo…"></textarea></label>
+  <label class="field"><span>Situación reportada *</span><textarea id="descripcion" name="descripcion" maxlength="5000" required placeholder="Describe qué sucede y desde cuándo…"></textarea></label>
+  <label class="field"><span>¿Quién detectó el problema? *</span><input id="detectado_por" name="detectado_por" maxlength="100" required></label>
+  <label class="field"><span>Prioridad *</span>
+    <select id="prioridad" name="prioridad" required>
+      <option value="">Selecciona</option>
+      {% for p in prioridades %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
+    </select>
+  </label>
   <label class="field"><span>Responsable *</span>
     <select id="responsable_id" name="responsable_id" required>
       <option value="">Selecciona</option>
       {% for r in responsables %}<option value="{{ r.id_usuario }}">{{ r.nombre }} {{ r.apellido }}</option>{% endfor %}
     </select>
   </label>
+  <label class="field"><span>Evidencia (opcional, JPG, PNG o PDF; máximo 10 MB)</span><input id="evidencia" name="evidencia" type="file" accept=".jpg,.jpeg,.png,.pdf"></label>
   <div class="actions">
     <button class="primary" type="submit">Crear ticket</button>
     <a class="secondary" href="{{ url_for('tickets.lista') }}">Cancelar</a>

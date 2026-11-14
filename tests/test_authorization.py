@@ -1,7 +1,7 @@
 import pytest
 
 from app import create_app, db
-from app.models import Rol, Ticket, TicketParticipante, Usuario
+from app.models import Equipo, Rol, Ticket, TicketParticipante, Usuario
 
 
 @pytest.fixture
@@ -25,6 +25,11 @@ def client():
             users[key].set_password("Clave123")
             db.session.add(users[key])
         db.session.flush()
+        equipo = Equipo(codigo="EQ-001", nombre="Bomba de agua",
+                        area="Servicios", ubicacion="Cuarto de máquinas")
+        db.session.add(equipo)
+        db.session.flush()
+        app.config["EQUIPO_ID"] = equipo.id_equipo
         ticket = Ticket(titulo="Ticket privado", descripcion="Descripción", creador=users["solicitante"])
         db.session.add(ticket)
         db.session.flush()
@@ -60,9 +65,13 @@ def test_solicitante_crea_ticket_con_responsable(client):
     login(client, "solicitante")
     with client.application.app_context():
         responsable_id = Usuario.query.filter_by(correo="responsable@test.com").one().id_usuario
+    equipo_id = client.application.config["EQUIPO_ID"]
     respuesta = client.post("/tickets/nuevo", data={
         "titulo": "Solicitud nueva",
         "descripcion": "Prueba de creación autorizada",
+        "detectado_por": "Sara Test",
+        "prioridad": "Media",
+        "equipo_id": equipo_id,
         "responsable_id": responsable_id,
     })
     assert respuesta.status_code == 302
@@ -70,6 +79,7 @@ def test_solicitante_crea_ticket_con_responsable(client):
         ticket = Ticket.query.filter_by(titulo="Solicitud nueva").one()
         tipos = {p.tipo_participacion for p in ticket.participantes}
         assert tipos == {"Solicitante", "Responsable"}
+        assert ticket.folio.startswith("MT-")
 
 
 def test_usuario_ajeno_no_consulta_ticket(client):

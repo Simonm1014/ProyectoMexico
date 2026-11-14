@@ -17,6 +17,8 @@ def create_app(config=None):
         SECRET_KEY=os.getenv("SECRET_KEY"),
         SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL"),
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
+        TICKET_UPLOAD_FOLDER=os.path.join(app.instance_path, "ticket_uploads"),
+        MAX_CONTENT_LENGTH=11 * 1024 * 1024,
     )
     if config:
         app.config.update(config)

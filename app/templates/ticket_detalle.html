@@ -15,7 +15,19 @@
 <div class="detail-grid">
   <article class="card">
     <h2>Descripción</h2>
+    <p class="meta">Folio: <strong>{{ ticket.folio or codigo(ticket) }}</strong> · Solicitante: {{ ticket.creador.nombre }} {{ ticket.creador.apellido }}</p>
+    {% if ticket.equipo %}<p class="meta">Equipo: {{ ticket.equipo.codigo }} · {{ ticket.equipo.nombre }} ({{ ticket.equipo.area }} — {{ ticket.equipo.ubicacion }})</p>{% endif %}
+    {% if ticket.detectado_por %}<p class="meta">Detectado por: {{ ticket.detectado_por }}</p>{% endif %}
+    {% if ticket.prioridad %}<p class="meta">Prioridad: <strong>{{ ticket.prioridad }}</strong></p>{% endif %}
     <p class="description">{{ ticket.descripcion or 'Sin descripción.' }}</p>
+    {% if ticket.evidencias %}
+    <h2 class="evidence-heading">Evidencia</h2>
+    <ul class="participants">
+      {% for evidencia in ticket.evidencias %}
+      <li><a href="{{ url_for('tickets.descargar_evidencia', id_ticket=ticket.id_ticket, id_adjunto=evidencia.id_adjunto) }}">{{ evidencia.nombre_original }}</a><small>{{ (evidencia.tamano / 1024)|round|int }} KB</small></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
     {% if puede_gestionar %}
     <form class="status-form" method="post" action="{{ url_for('tickets.actualizar_estado', id_ticket=ticket.id_ticket) }}">
       <label class="field"><span>Cambiar estado</span>
