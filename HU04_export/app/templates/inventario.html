@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Inventario de equipos</title>
+<style>body{font-family:system-ui,sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem}nav{display:flex;gap:1rem;margin-bottom:1rem}input{padding:.55rem;width:min(28rem,75%)}button{padding:.55rem}table{width:100%;border-collapse:collapse;margin-top:1rem}th,td{text-align:left;padding:.65rem;border-bottom:1px solid #ddd}</style></head><body>
+<nav><a href="{{ url_for('auth.home') }}">Inicio</a><a href="{{ url_for('tickets.lista') }}">Tickets</a>{% if puede_administrar %}<a href="{{ url_for('catalogos.admin') }}">Administrar catálogos</a>{% endif %}</nav>
+<h1>Inventario activo</h1><form method="get"><label for="q">Buscar por código, nombre, marca, modelo, serie o ubicación</label><br><input id="q" name="q" value="{{ termino }}"><button>Buscar</button></form>
+{% if equipos %}<table><thead><tr><th>Código</th><th>Equipo</th><th>Área</th><th>Categoría</th><th>Ubicación</th><th>Preventivo</th></tr></thead><tbody>
+{% for equipo in equipos %}<tr><td>{{ equipo.codigo }}</td><td>{{ equipo.nombre }}<br><small>{{ equipo.marca or '' }} {{ equipo.modelo or '' }}</small></td><td>{{ equipo.area.nombre }}</td><td>{{ equipo.categoria.nombre }}</td><td>{{ equipo.ubicacion or '—' }}</td><td>{% if equipo.requiere_preventivo %}Cada {{ equipo.periodicidad_valor }} {{ equipo.periodicidad_unidad }}{% else %}No requiere{% endif %}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p>No hay equipos activos que coincidan con la búsqueda.</p>{% endif %}</body></html>
