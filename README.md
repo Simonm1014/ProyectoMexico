@@ -1,20 +1,32 @@
-# HU-01 a HU-05 — Aplicación integrada
+# HU-01 a HU-07 — Aplicación integrada
 
 Integra autenticación (HU-01), autorización por rol y participación en tickets (HU-02), administración de usuarios y roles (HU-03), y registro de tickets de mantenimiento (HU-05).
 
 ## Registro de tickets (HU-05)
 
-Solicitantes y administradores pueden crear tickets para equipos activos. El formulario registra el título y la situación, toma al solicitante de la sesión autenticada, y requiere quién detectó el problema, prioridad, equipo y responsable activo. Cada ticket obtiene al crearse un folio único e inmutable (`MT-` más un identificador aleatorio); la fecha y el estado inicial se generan en el servidor.
+Solicitantes y administradores pueden crear tickets para equipos activos. El formulario registra el título y la situación, toma al solicitante de la sesión autenticada, y requiere quién detectó el problema (usuario activo, por defecto el solicitante), prioridad, equipo y responsable activo. Cada ticket obtiene al crearse un folio único e inmutable (`TCK-000001`, generado con la secuencia `secuencia_folio_ticket` en PostgreSQL); la fecha y el estado inicial se generan en el servidor.
 
 Se permite adjuntar un archivo JPG, PNG o PDF de hasta 10 MB. El servidor valida extensión, firma del contenido y tamaño, renombra el archivo con un identificador aleatorio y lo guarda fuera de `static/`. La descarga se sirve mediante una ruta que comprueba primero los permisos del participante. Los archivos se guardan por defecto en `instance/ticket_uploads/`; no se deben publicar ni mover a una carpeta pública.
 
-Las prioridades iniciales son Baja, Media, Alta y Urgente. El catálogo mínimo de equipos contiene código, nombre, área, ubicación y estado activo; `seed.py` agrega equipos ficticios de demostración sin duplicarlos.
+Las prioridades del catálogo son Baja, Media, Alta y Crítica. Los equipos referencian los catálogos `areas` y `categorias_equipo` (modelo normalizado del Sprint 2); `seed.py` agrega equipos ficticios de demostración sin duplicarlos.
 
 ## Clasificación y asignación (HU-07)
 
 Administradores y responsables asignados pueden clasificar el ticket con categoría Correctiva, Preventiva o Mejora y tipo Falla, Incidente, Servicio o Requerimiento. El responsable debe tener el rol `Responsable` y estar activo.
 
 Una asignación inicial y cada reasignación quedan registradas en `ticket_asignaciones`. La reasignación exige un motivo de hasta 500 caracteres. El historial conserva responsable anterior, responsable nuevo, usuario que realizó el cambio, fecha y explicación. No se admite una reasignación a una cuenta inactiva o con otro rol.
+
+## Consulta de tickets (HU-06)
+
+`GET /tickets/` muestra el listado de tickets que el usuario puede ver: el administrador ve todos; el solicitante y el responsable, solo aquellos donde participan. La autorización se aplica antes que los filtros, así que filtrar nunca amplía lo visible.
+
+- **Búsqueda por folio:** coincidencia parcial sin distinguir mayúsculas (`tck-0000` encuentra `TCK-000001`). Los caracteres `%` y `_` se tratan como texto. Un folio de un ticket ajeno no devuelve resultados ni confirma que existe.
+- **Filtros** (parámetros `equipo_id`, `area_id`, `solicitante_id`, `responsable_id`, `prioridad_id`, `estado`): Se combinan con AND y se conservan en el formulario tras filtrar. Los valores no válidos se ignoran sin error.
+- **Desplegables:** sus opciones salen solo de los tickets visibles para el usuario, por lo que no revelan equipos ni personas ajenas.
+- **Sin resultados:** se muestra "No se encontraron tickets con los filtros aplicados" con enlace para limpiar los filtros; si el usuario no tiene tickets, se indica que no hay tickets visibles.
+- **Detalle:** `GET /tickets/<id>` muestra folio, equipo y área, solicitante, responsable, prioridad, estado y evidencias, con los mismos datos del listado. Un ticket ajeno responde 404.
+
+Pruebas: `tests/test_hu06.py` (consulta autorizada y no autorizada, folio, filtros, combinación, sin resultados y detalle).
 
 ## Permisos
 
@@ -32,7 +44,7 @@ Solo los roles que tengan el permiso persistido `gestionar_usuarios` pueden cons
 
 1. Copia `.env.example` a `.env` y completa el usuario, contraseña y puerto de PostgreSQL. Configura también un valor aleatorio para `SECRET_KEY`. No exportes ni compartas `.env`.
 2. La URI del ejemplo ya utiliza la base `Mexico`. Si las credenciales contienen caracteres especiales, codifícalos en formato URL.
-3. Ejecuta `schema.sql` conectado a `Mexico`. El script crea las tablas que falten y completa los campos de HU-05 en las bases existentes, conservando los tickets históricos y asignándoles su folio.
+3. Ejecuta `schema.sql` conectado a una base `Mexico` **vacía**. Es el esquema consolidado Sprint 1 + Sprint 2 (catálogos, secuencia de folios, `ticket_evidencias`, `ticket_asignaciones` y `tickets.categoria` de HU-07) y es idempotente. No ejecutes encima el SQL original del Sprint 2.
 4. Ejecuta `seed.py` para insertar las cuentas y equipos ficticios de demostración. Es idempotente. Las cuentas usan `Clave123`; elimina o cambia esas cuentas antes de cualquier uso real.
 
 ## Ejecutar usando el entorno virtual ya establecido

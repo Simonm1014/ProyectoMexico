@@ -15,17 +15,22 @@
   <label class="field"><span>Equipo *</span>
     <select id="equipo_id" name="equipo_id" required>
       <option value="">Selecciona un equipo activo</option>
-      {% for e in equipos %}<option value="{{ e.id_equipo }}">{{ e.codigo }} · {{ e.nombre }} — {{ e.area }}</option>{% endfor %}
+      {% for e in equipos %}<option value="{{ e.id_equipo }}">{{ e.codigo }} · {{ e.nombre }} — {{ e.area.nombre }}</option>{% endfor %}
     </select>
     {% if not equipos %}<small>No hay equipos activos disponibles. Contacta a administración.</small>{% endif %}
   </label>
   <label class="field"><span>Título *</span><input id="titulo" name="titulo" maxlength="150" required autofocus></label>
   <label class="field"><span>Situación reportada *</span><textarea id="descripcion" name="descripcion" maxlength="5000" required placeholder="Describe qué sucede y desde cuándo…"></textarea></label>
-  <label class="field"><span>¿Quién detectó el problema? *</span><input id="detectado_por" name="detectado_por" maxlength="100" required></label>
-  <label class="field"><span>Prioridad *</span>
-    <select id="prioridad" name="prioridad" required>
+  <label class="field"><span>¿Quién detectó el problema? *</span>
+    <select id="detectado_por_id" name="detectado_por_id" required>
       <option value="">Selecciona</option>
-      {% for p in prioridades %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
+      {% for p in personas %}<option value="{{ p.id_usuario }}" {% if p.id_usuario == usuario.id_usuario %}selected{% endif %}>{{ p.nombre }} {{ p.apellido }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="field"><span>Prioridad *</span>
+    <select id="prioridad_id" name="prioridad_id" required>
+      <option value="">Selecciona</option>
+      {% for p in prioridades %}<option value="{{ p.id_prioridad }}">{{ p.nombre }}</option>{% endfor %}
     </select>
   </label>
   <label class="field"><span>Responsable *</span>

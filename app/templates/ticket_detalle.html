@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import estado_badge, codigo %}
+{% from "_macros.html" import estado_badge, codigo, solicitantes %}
 {% block title %}{{ codigo(ticket) }}{% endblock %}
 {% block crumb %}{{ codigo(ticket) }}{% endblock %}
 {% block content %}
@@ -15,11 +15,11 @@
 <div class="detail-grid">
   <article class="card">
     <h2>Descripción</h2>
-    <p class="meta">Folio: <strong>{{ ticket.folio or codigo(ticket) }}</strong> · Solicitante: {{ ticket.creador.nombre }} {{ ticket.creador.apellido }}</p>
-    {% if ticket.equipo %}<p class="meta">Equipo: {{ ticket.equipo.codigo }} · {{ ticket.equipo.nombre }} ({{ ticket.equipo.area }} — {{ ticket.equipo.ubicacion }})</p>{% endif %}
-    {% if ticket.detectado_por %}<p class="meta">Detectado por: {{ ticket.detectado_por }}</p>{% endif %}
-    {% if ticket.prioridad %}<p class="meta">Prioridad: <strong>{{ ticket.prioridad }}</strong></p>{% endif %}
-    {% if ticket.categoria %}<p class="meta">Categoría: {{ ticket.categoria }} · Tipo: {{ ticket.tipo_solicitud }}</p>{% endif %}
+    <p class="meta">Folio: <strong>{{ ticket.folio or codigo(ticket) }}</strong> · Solicitante: {{ solicitantes(ticket) }}</p>
+    {% if ticket.equipo %}<p class="meta">Equipo: {{ ticket.equipo.codigo }} · {{ ticket.equipo.nombre }} ({{ ticket.equipo.area.nombre }}{% if ticket.equipo.ubicacion %} — {{ ticket.equipo.ubicacion }}{% endif %})</p>{% endif %}
+    {% if ticket.detectado_por %}<p class="meta">Detectado por: {{ ticket.detectado_por.nombre }} {{ ticket.detectado_por.apellido }}</p>{% endif %}
+    {% if ticket.prioridad %}<p class="meta">Prioridad: <strong>{{ ticket.prioridad.nombre }}</strong></p>{% endif %}
+    {% if ticket.categoria %}<p class="meta">Categoría: {{ ticket.categoria }}{% if ticket.tipo %} · Tipo: {{ ticket.tipo.nombre }}{% endif %}</p>{% endif %}
     <p class="meta">Responsable actual:
       {% if responsable_actual %}
         <strong>{{ responsable_actual.nombre }} {{ responsable_actual.apellido }}</strong>
@@ -32,7 +32,7 @@
     <h2 class="evidence-heading">Evidencia</h2>
     <ul class="participants">
       {% for evidencia in ticket.evidencias %}
-      <li><a href="{{ url_for('tickets.descargar_evidencia', id_ticket=ticket.id_ticket, id_adjunto=evidencia.id_adjunto) }}">{{ evidencia.nombre_original }}</a><small>{{ (evidencia.tamano / 1024)|round|int }} KB</small></li>
+      <li><a href="{{ url_for('tickets.descargar_evidencia', id_ticket=ticket.id_ticket, id_evidencia=evidencia.id_evidencia) }}">{{ evidencia.nombre_archivo }}</a><small>{{ (evidencia.tamano_bytes / 1024)|round|int }} KB</small></li>
       {% endfor %}
     </ul>
     {% endif %}
@@ -49,10 +49,10 @@
           </select>
         </label>
         <label class="field"><span>Tipo de solicitud *</span>
-          <select name="tipo_solicitud" required>
+          <select name="tipo_id" required>
             <option value="">Selecciona</option>
             {% for tipo in tipos_solicitud %}
-            <option value="{{ tipo }}" {% if ticket.tipo_solicitud == tipo %}selected{% endif %}>{{ tipo }}</option>
+            <option value="{{ tipo.id_tipo }}" {% if ticket.id_tipo == tipo.id_tipo %}selected{% endif %}>{{ tipo.nombre }}</option>
             {% endfor %}
           </select>
         </label>

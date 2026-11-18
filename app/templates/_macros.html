@@ -2,10 +2,16 @@
 <span class="status {{ {'Abierto': 'pending', 'Resuelto': 'done', 'Cerrado': 'done'}.get(estado, '') }}">{{ estado }}</span>
 {%- endmacro %}
 
-{% macro codigo(ticket) -%}{{ ticket.folio or 'MT-' ~ '%04d'|format(ticket.id_ticket) }}{%- endmacro %}
+{% macro codigo(ticket) -%}{{ ticket.folio or 'TCK-' ~ '%06d'|format(ticket.id_ticket) }}{%- endmacro %}
 
 {% macro responsables(ticket) -%}
 {%- for p in ticket.participantes if p.tipo_participacion == 'Responsable' -%}
 {{ p.usuario.nombre }} {{ p.usuario.apellido }}{% if not loop.last %}, {% endif %}
 {%- else -%}Sin asignar{%- endfor -%}
+{%- endmacro %}
+
+{% macro solicitantes(ticket) -%}
+{%- for p in ticket.participantes if p.tipo_participacion == 'Solicitante' -%}
+{{ p.usuario.nombre }} {{ p.usuario.apellido }}{% if not loop.last %}, {% endif %}
+{%- else -%}{{ ticket.creador.nombre }} {{ ticket.creador.apellido }}{%- endfor -%}
 {%- endmacro %}

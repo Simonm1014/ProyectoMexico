@@ -3,8 +3,9 @@ import io
 import pytest
 
 from app import create_app, db
-from app.models import Equipo, Rol, Ticket, TicketAdjunto, TicketParticipante, Usuario
+from app.models import Rol, Ticket, TicketEvidencia, Usuario
 from app.tickets import MAX_EVIDENCIA
+from catalogos import crear_catalogos, crear_equipo
 
 
 @pytest.fixture
@@ -28,16 +29,16 @@ def client(tmp_path):
             usuario.set_password("Clave123")
             db.session.add(usuario)
             usuarios[clave] = usuario
-        equipos = (
-            Equipo(codigo="EQ-001", nombre="Bomba", area="Servicios",
-                   ubicacion="Cuarto de máquinas", activo=True),
-            Equipo(codigo="EQ-002", nombre="Aire", area="Administración",
-                   ubicacion="Planta alta", activo=False),
-        )
-        db.session.add_all(equipos)
+        catalogos = crear_catalogos(db)
+        activo = crear_equipo(db, catalogos, "EQ-001", "Bomba", "Servicios",
+                              ubicacion="Cuarto de máquinas")
+        inactivo = crear_equipo(db, catalogos, "EQ-002", "Aire", "Administración",
+                                estado=False, ubicacion="Planta alta")
         db.session.commit()
-        app.config["EQUIPO_ACTIVO_ID"] = equipos[0].id_equipo
-        app.config["EQUIPO_INACTIVO_ID"] = equipos[1].id_equipo
+        app.config["EQUIPO_ACTIVO_ID"] = activo.id_equipo
+        app.config["EQUIPO_INACTIVO_ID"] = inactivo.id_equipo
+        app.config["PRIORIDAD_ALTA_ID"] = catalogos["prioridades"]["Alta"].id_prioridad
+        app.config["DETECTOR_ID"] = usuarios["otro"].id_usuario
         app.config["RESPONSABLE_ID"] = usuarios["resp"].id_usuario
         yield app.test_client()
         db.session.remove()
@@ -55,8 +56,8 @@ def datos_ticket(client, **cambios):
     return {
         "titulo": "Fuga de agua",
         "descripcion": "Se detectó una fuga en la conexión principal.",
-        "detectado_por": "María López",
-        "prioridad": "Alta",
+        "detectado_por_id": client.application.config["DETECTOR_ID"],
+        "prioridad_id": client.application.config["PRIORIDAD_ALTA_ID"],
         "equipo_id": client.application.config["EQUIPO_ACTIVO_ID"],
         "responsable_id": client.application.config["RESPONSABLE_ID"],
         **cambios,
@@ -77,28 +78,33 @@ def test_registro_guarda_datos_folio_y_evidencia_privada(client):
     assert respuesta.status_code == 302
     with client.application.app_context():
         ticket = Ticket.query.one()
-        assert ticket.folio.startswith("MT-")
-        assert len(ticket.folio) == 35
+        assert ticket.folio.startswith("TCK-")
+        assert len(ticket.folio) == 10
         assert ticket.creador.correo == "sol@test.com"
+        assert ticket.solicitante.correo == "sol@test.com"
+        assert ticket.responsable.correo == "resp@test.com"
         assert ticket.equipo.codigo == "EQ-001"
-        assert ticket.detectado_por == "María López"
-        assert ticket.prioridad == "Alta"
+        assert ticket.equipo.area.nombre == "Servicios"
+        assert ticket.detectado_por.correo == "otro@test.com"
+        assert ticket.prioridad.nombre == "Alta"
         assert ticket.fecha_creacion is not None
         assert {p.tipo_participacion for p in ticket.participantes} == {
             "Solicitante", "Responsable",
         }
-        evidencia = TicketAdjunto.query.one()
-        id_ticket, id_adjunto = ticket.id_ticket, evidencia.id_adjunto
-        assert evidencia.tamano < MAX_EVIDENCIA
-        assert evidencia.nombre_archivo != evidencia.nombre_original
+        evidencia = TicketEvidencia.query.one()
+        id_ticket, id_evidencia = ticket.id_ticket, evidencia.id_evidencia
+        assert evidencia.tamano_bytes < MAX_EVIDENCIA
+        assert evidencia.nombre_archivo == "foto.png"
+        assert evidencia.ruta_archivo != evidencia.nombre_archivo
+        assert evidencia.id_usuario == ticket.creado_por
         assert client.get(
-            f"/tickets/{id_ticket}/evidencias/{id_adjunto}"
+            f"/tickets/{id_ticket}/evidencias/{id_evidencia}"
         ).status_code == 200
         assert b"foto.png" in client.get(f"/tickets/{id_ticket}").data
 
     otro = client.application.test_client()
     iniciar_sesion(otro, "otro")
-    assert otro.get(f"/tickets/{id_ticket}/evidencias/{id_adjunto}").status_code == 404
+    assert otro.get(f"/tickets/{id_ticket}/evidencias/{id_evidencia}").status_code == 404
 
 
 def test_cada_ticket_recibe_un_folio_unico(client):
@@ -114,8 +120,9 @@ def test_cada_ticket_recibe_un_folio_unico(client):
 @pytest.mark.parametrize("cambios", [
     {"titulo": ""},
     {"descripcion": ""},
-    {"detectado_por": ""},
-    {"prioridad": "Crítica"},
+    {"detectado_por_id": ""},
+    {"prioridad_id": ""},
+    {"prioridad_id": "9999"},
     {"equipo_id": ""},
 ])
 def test_registro_rechaza_datos_obligatorios_invalidos(client, cambios):
@@ -148,7 +155,7 @@ def test_rechaza_evidencia_no_permitida_o_con_firma_invalida(client, filename, c
     assert respuesta.status_code == 400
     with client.application.app_context():
         assert Ticket.query.count() == 0
-        assert TicketAdjunto.query.count() == 0
+        assert TicketEvidencia.query.count() == 0
 
 
 def test_rechaza_evidencia_mayor_a_10_mb(client):

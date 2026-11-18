@@ -5,18 +5,18 @@ from uuid import uuid4
 
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template,
                    request, send_from_directory, session, url_for)
+from sqlalchemy import and_
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import joinedload, selectinload
 from werkzeug.utils import secure_filename
 from . import db
 from .auth import login_required
-from .models import (Equipo, Rol, Ticket, TicketAdjunto, TicketAsignacion,
-                     TicketParticipante, Usuario)
+from .models import (Equipo, Prioridad, Rol, Ticket, TicketAsignacion,
+                     TicketEvidencia, TicketParticipante, TipoSolicitud, Usuario)
 
 bp = Blueprint("tickets", __name__, url_prefix="/tickets")
 ESTADOS = ("Abierto", "En progreso", "Resuelto", "Cerrado")
-PRIORIDADES = ("Baja", "Media", "Alta", "Urgente")
 CATEGORIAS = ("Correctiva", "Preventiva", "Mejora")
-TIPOS_SOLICITUD = ("Falla", "Incidente", "Servicio", "Requerimiento")
 MAX_EVIDENCIA = 10 * 1024 * 1024
 TIPOS_EVIDENCIA = {
     ".jpg": ("image/jpeg", lambda contenido: contenido.startswith(b"\xff\xd8\xff")),
@@ -64,13 +64,111 @@ def ticket_autorizado(id_ticket, acciones):
     return ticket
 
 
-def tickets_visibles(usuario):
+# --- Catálogos ---------------------------------------------------------------------
+
+def prioridades_activas():
+    return Prioridad.query.filter_by(estado=True).order_by(Prioridad.nivel).all()
+
+
+def tipos_activos():
+    return TipoSolicitud.query.filter_by(estado=True).order_by(TipoSolicitud.nombre).all()
+
+
+def responsables_activos():
+    return Usuario.query.join(Rol).filter(
+        Rol.nombre == "Responsable", Usuario.estado.is_(True)
+    ).order_by(Usuario.apellido, Usuario.nombre).all()
+
+
+def usuarios_activos():
+    return Usuario.query.filter(Usuario.estado.is_(True)).order_by(
+        Usuario.apellido, Usuario.nombre).all()
+
+
+def equipos_activos():
+    return (Equipo.query.options(joinedload(Equipo.area))
+            .filter(Equipo.estado.is_(True)).order_by(Equipo.codigo).all())
+
+
+# --- HU-06: consulta y filtrado -----------------------------------------------------
+
+def tickets_visibles(usuario, filtros=None):
+    """Tickets que el usuario puede ver.
+
+    La autorización se aplica primero (administrador: todos; los demás: solo
+    donde participan). Los filtros solo reducen ese conjunto y se combinan con AND.
+    """
     query = Ticket.query
     if usuario.rol.nombre != "Administrador":
-        query = query.join(TicketParticipante).filter(
+        query = query.filter(Ticket.participantes.any(
             TicketParticipante.id_usuario == usuario.id_usuario
-        )
-    return query.order_by(Ticket.id_ticket.desc()).all()
+        ))
+    filtros = filtros or {}
+    if filtros.get("folio"):
+        patron = (filtros["folio"].replace("\\", "\\\\")
+                  .replace("%", "\\%").replace("_", "\\_"))
+        query = query.filter(Ticket.folio.ilike(f"%{patron}%", escape="\\"))
+    if filtros.get("equipo_id"):
+        query = query.filter(Ticket.id_equipo == filtros["equipo_id"])
+    if filtros.get("area_id"):
+        query = query.filter(Ticket.equipo.has(Equipo.id_area == filtros["area_id"]))
+    for clave, tipo in (("solicitante_id", "Solicitante"),
+                        ("responsable_id", "Responsable")):
+        if filtros.get(clave):
+            query = query.filter(Ticket.participantes.any(and_(
+                TicketParticipante.tipo_participacion == tipo,
+                TicketParticipante.id_usuario == filtros[clave],
+            )))
+    if filtros.get("prioridad_id"):
+        query = query.filter(Ticket.id_prioridad == filtros["prioridad_id"])
+    if filtros.get("estado"):
+        query = query.filter(Ticket.estado == filtros["estado"])
+    return (query
+            .options(selectinload(Ticket.participantes).selectinload(TicketParticipante.usuario),
+                     joinedload(Ticket.equipo).joinedload(Equipo.area),
+                     joinedload(Ticket.prioridad))
+            .order_by(Ticket.id_ticket.desc())
+            .all())
+
+
+def _entero(valor):
+    try:
+        return int(valor)
+    except (TypeError, ValueError):
+        return None
+
+
+def leer_filtros(args):
+    """Normaliza los filtros de la URL; los valores no válidos se ignoran."""
+    estado = args.get("estado", "")
+    return {
+        "folio": args.get("folio", "").strip()[:20],
+        "equipo_id": _entero(args.get("equipo_id")),
+        "area_id": _entero(args.get("area_id")),
+        "solicitante_id": _entero(args.get("solicitante_id")),
+        "responsable_id": _entero(args.get("responsable_id")),
+        "prioridad_id": _entero(args.get("prioridad_id")),
+        "estado": estado if estado in ESTADOS else "",
+    }
+
+
+def opciones_filtro(tickets):
+    """Opciones de los desplegables, tomadas solo de los tickets que el usuario puede ver."""
+    equipos, areas, solicitantes, responsables = {}, {}, {}, {}
+    for t in tickets:
+        if t.equipo:
+            equipos[t.equipo.id_equipo] = t.equipo
+            areas[t.equipo.area.id_area] = t.equipo.area
+        for p in t.participantes:
+            destino = solicitantes if p.tipo_participacion == "Solicitante" else responsables
+            destino[p.id_usuario] = p.usuario
+    por_nombre = lambda u: (u.apellido, u.nombre)  # noqa: E731
+    return {
+        "equipos": sorted(equipos.values(), key=lambda e: e.codigo),
+        "areas": sorted(areas.values(), key=lambda a: a.nombre),
+        "solicitantes": sorted(solicitantes.values(), key=por_nombre),
+        "responsables": sorted(responsables.values(), key=por_nombre),
+    }
 
 
 def responsable_actual(ticket):
@@ -86,35 +184,37 @@ def responsable_actual(ticket):
 @login_required
 def lista():
     usuario = usuario_actual()
-    tickets = tickets_visibles(usuario)
+    filtros = leer_filtros(request.args)
+    todos = tickets_visibles(usuario)
+    filtrando = any(filtros.values())
+    tickets = tickets_visibles(usuario, filtros) if filtrando else todos
     puede_crear = usuario.rol.nombre in ("Solicitante", "Administrador")
     return render_template("tickets.html", tickets=tickets, usuario=usuario,
-                           puede_crear=puede_crear)
+                           puede_crear=puede_crear, filtros=filtros,
+                           filtrando=filtrando, total_visibles=len(todos),
+                           opciones=opciones_filtro(todos),
+                           prioridades=prioridades_activas(), estados=ESTADOS)
 
+
+# --- HU-05: registro de tickets -----------------------------------------------------
 
 @bp.route("/nuevo", methods=["GET", "POST"])
 @roles_requeridos("Solicitante", "Administrador")
 def nuevo():
     usuario = usuario_actual()
-    responsables = Usuario.query.join(Rol).filter(
-        Rol.nombre == "Responsable", Usuario.estado.is_(True)
-    ).order_by(Usuario.apellido, Usuario.nombre).all()
-    equipos = Equipo.query.filter_by(activo=True).order_by(Equipo.codigo).all()
+
+    def formulario(codigo=200):
+        return render_template("ticket_nuevo.html", responsables=responsables_activos(),
+                               equipos=equipos_activos(), prioridades=prioridades_activas(),
+                               personas=usuarios_activos(), usuario=usuario), codigo
+
     if request.method == "POST":
         titulo = request.form.get("titulo", "").strip()
         descripcion = request.form.get("descripcion", "").strip()
-        detectado_por = request.form.get("detectado_por", "").strip()
-        prioridad = request.form.get("prioridad", "")
-        try:
-            responsable_id = int(request.form.get("responsable_id", ""))
-        except ValueError:
-            responsable_id = None
-        try:
-            equipo_id = int(request.form.get("equipo_id", ""))
-        except ValueError:
-            equipo_id = None
-        responsable = db.session.get(Usuario, responsable_id) if responsable_id else None
-        equipo = db.session.get(Equipo, equipo_id) if equipo_id else None
+        detectado = db.session.get(Usuario, _entero(request.form.get("detectado_por_id")) or 0)
+        prioridad = db.session.get(Prioridad, _entero(request.form.get("prioridad_id")) or 0)
+        responsable = db.session.get(Usuario, _entero(request.form.get("responsable_id")) or 0)
+        equipo = db.session.get(Equipo, _entero(request.form.get("equipo_id")) or 0)
         errores = []
         if not titulo or len(titulo) > 150:
             errores.append("Ingresa un título de hasta 150 caracteres.")
@@ -122,11 +222,11 @@ def nuevo():
             errores.append("Describe la falla o necesidad reportada.")
         elif len(descripcion) > 5000:
             errores.append("La situación reportada no puede superar 5000 caracteres.")
-        if not detectado_por or len(detectado_por) > 100:
-            errores.append("Indica quién detectó el problema (máximo 100 caracteres).")
-        if prioridad not in PRIORIDADES:
+        if not detectado or not detectado.estado:
+            errores.append("Indica quién detectó el problema (un usuario activo).")
+        if not prioridad or not prioridad.estado:
             errores.append("Selecciona una prioridad válida.")
-        if not equipo or not equipo.activo:
+        if not equipo or not equipo.estado:
             errores.append("Selecciona un equipo activo.")
         if not responsable or not responsable.estado or responsable.rol.nombre != "Responsable":
             errores.append("Selecciona un responsable activo.")
@@ -154,13 +254,11 @@ def nuevo():
         if errores:
             for mensaje in errores:
                 flash(mensaje)
-            return render_template("ticket_nuevo.html", responsables=responsables,
-                                   equipos=equipos, prioridades=PRIORIDADES,
-                                   usuario=usuario), 400
+            return formulario(400)
 
         ticket = Ticket(titulo=titulo, descripcion=descripcion,
-                        detectado_por=detectado_por, prioridad=prioridad,
-                        equipo=equipo, creador=usuario)
+                        detectado_por=detectado, prioridad=prioridad, equipo=equipo,
+                        creador=usuario, solicitante=usuario, responsable=responsable)
         db.session.add(ticket)
         db.session.flush()
         db.session.add_all([
@@ -178,16 +276,17 @@ def nuevo():
         ))
         ruta_evidencia = None
         if contenido is not None:
-            nombre_archivo = f"{uuid4().hex}{Path(nombre_original).suffix.lower()}"
-            ruta_evidencia = Path(current_app.config["TICKET_UPLOAD_FOLDER"]) / nombre_archivo
+            nombre_guardado = f"{uuid4().hex}{Path(nombre_original).suffix.lower()}"
+            ruta_evidencia = Path(current_app.config["TICKET_UPLOAD_FOLDER"]) / nombre_guardado
             ruta_evidencia.parent.mkdir(parents=True, exist_ok=True)
             ruta_evidencia.write_bytes(contenido)
-            db.session.add(TicketAdjunto(
+            db.session.add(TicketEvidencia(
                 ticket=ticket,
-                nombre_original=nombre_original,
-                nombre_archivo=nombre_archivo,
+                id_usuario=usuario.id_usuario,
+                nombre_archivo=nombre_original,
+                ruta_archivo=nombre_guardado,
                 tipo_mime=tipo_mime,
-                tamano=len(contenido),
+                tamano_bytes=len(contenido),
             ))
         try:
             db.session.commit()
@@ -197,8 +296,7 @@ def nuevo():
                 os.remove(ruta_evidencia)
             raise
         return redirect(url_for("tickets.detalle", id_ticket=ticket.id_ticket))
-    return render_template("ticket_nuevo.html", responsables=responsables,
-                           equipos=equipos, prioridades=PRIORIDADES, usuario=usuario)
+    return formulario()
 
 
 @bp.route("/<int:id_ticket>")
@@ -213,15 +311,14 @@ def detalle(id_ticket):
         participante and participante.tipo_participacion == "Responsable"
     )
     puede_clasificar = usuario.rol.nombre in ("Administrador", "Responsable")
-    responsables = Usuario.query.join(Rol).filter(
-        Rol.nombre == "Responsable", Usuario.estado.is_(True)
-    ).order_by(Usuario.apellido, Usuario.nombre).all()
     return render_template("ticket_detalle.html", ticket=ticket, puede_gestionar=puede_gestionar,
-                           puede_clasificar=puede_clasificar, responsables=responsables,
-                           categorias=CATEGORIAS, tipos_solicitud=TIPOS_SOLICITUD,
+                           puede_clasificar=puede_clasificar, responsables=responsables_activos(),
+                           categorias=CATEGORIAS, tipos_solicitud=tipos_activos(),
                            responsable_actual=responsable_actual(ticket),
                            estados=ESTADOS, usuario=usuario)
 
+
+# --- HU-07: clasificación y asignación ---------------------------------------------
 
 @bp.route("/<int:id_ticket>/clasificacion", methods=["POST"])
 @roles_requeridos("Responsable", "Administrador")
@@ -229,25 +326,21 @@ def clasificar_y_asignar(id_ticket):
     ticket = ticket_autorizado(id_ticket, ("Responsable",))
     usuario = usuario_actual()
     categoria = request.form.get("categoria", "").strip()
-    tipo_solicitud = request.form.get("tipo_solicitud", "").strip()
+    tipo = db.session.get(TipoSolicitud, _entero(request.form.get("tipo_id")) or 0)
     motivo = request.form.get("motivo", "").strip()
-
-    try:
-        responsable_id = int(request.form.get("responsable_id", ""))
-    except ValueError:
-        responsable_id = None
+    responsable_id = _entero(request.form.get("responsable_id"))
 
     responsable = db.session.get(Usuario, responsable_id) if responsable_id else None
     actual = responsable_actual(ticket)
     errores = []
     if categoria not in CATEGORIAS:
         errores.append("Selecciona una categoría válida.")
-    if tipo_solicitud not in TIPOS_SOLICITUD:
+    if not tipo or not tipo.estado:
         errores.append("Selecciona un tipo de solicitud válido.")
     if (not responsable or not responsable.estado
             or responsable.rol.nombre != "Responsable"):
         errores.append("Selecciona un responsable activo.")
-    if actual and actual.id_usuario != responsable_id:
+    if actual and responsable and actual.id_usuario != responsable.id_usuario:
         if not motivo:
             errores.append("Indica el motivo de la reasignación.")
         elif len(motivo) > 500:
@@ -259,7 +352,7 @@ def clasificar_y_asignar(id_ticket):
         return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
 
     ticket.categoria = categoria
-    ticket.tipo_solicitud = tipo_solicitud
+    ticket.tipo = tipo
 
     if not actual or actual.id_usuario != responsable.id_usuario:
         if actual:
@@ -290,24 +383,25 @@ def clasificar_y_asignar(id_ticket):
             realizado_por_id=usuario.id_usuario,
             motivo=motivo if actual else None,
         ))
+    ticket.responsable = responsable  # id_responsable siempre refleja a la participación
 
     db.session.commit()
     flash("Clasificación y asignación actualizadas.")
     return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
 
 
-@bp.route("/<int:id_ticket>/evidencias/<int:id_adjunto>")
+@bp.route("/<int:id_ticket>/evidencias/<int:id_evidencia>")
 @login_required
-def descargar_evidencia(id_ticket, id_adjunto):
+def descargar_evidencia(id_ticket, id_evidencia):
     ticket = ticket_autorizado(id_ticket, ("Solicitante", "Responsable"))
-    evidencia = TicketAdjunto.query.filter_by(
-        id_adjunto=id_adjunto, id_ticket=ticket.id_ticket
+    evidencia = TicketEvidencia.query.filter_by(
+        id_evidencia=id_evidencia, id_ticket=ticket.id_ticket
     ).first_or_404()
     return send_from_directory(
         current_app.config["TICKET_UPLOAD_FOLDER"],
-        evidencia.nombre_archivo,
+        evidencia.ruta_archivo,
         as_attachment=True,
-        download_name=evidencia.nombre_original,
+        download_name=evidencia.nombre_archivo,
         mimetype=evidencia.tipo_mime,
     )
 

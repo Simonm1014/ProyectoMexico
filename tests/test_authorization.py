@@ -1,7 +1,8 @@
 import pytest
 
 from app import create_app, db
-from app.models import Equipo, Rol, Ticket, TicketParticipante, Usuario
+from app.models import Rol, Ticket, TicketParticipante, Usuario
+from catalogos import crear_catalogos, crear_equipo
 
 
 @pytest.fixture
@@ -25,11 +26,12 @@ def client():
             users[key].set_password("Clave123")
             db.session.add(users[key])
         db.session.flush()
-        equipo = Equipo(codigo="EQ-001", nombre="Bomba de agua",
-                        area="Servicios", ubicacion="Cuarto de máquinas")
-        db.session.add(equipo)
-        db.session.flush()
+        catalogos = crear_catalogos(db)
+        equipo = crear_equipo(db, catalogos, "EQ-001", "Bomba de agua", "Servicios",
+                              ubicacion="Cuarto de máquinas")
         app.config["EQUIPO_ID"] = equipo.id_equipo
+        app.config["PRIORIDAD_ID"] = catalogos["prioridades"]["Media"].id_prioridad
+        app.config["DETECTOR_ID"] = users["solicitante"].id_usuario
         ticket = Ticket(titulo="Ticket privado", descripcion="Descripción", creador=users["solicitante"])
         db.session.add(ticket)
         db.session.flush()
@@ -69,8 +71,8 @@ def test_solicitante_crea_ticket_con_responsable(client):
     respuesta = client.post("/tickets/nuevo", data={
         "titulo": "Solicitud nueva",
         "descripcion": "Prueba de creación autorizada",
-        "detectado_por": "Sara Test",
-        "prioridad": "Media",
+        "detectado_por_id": client.application.config["DETECTOR_ID"],
+        "prioridad_id": client.application.config["PRIORIDAD_ID"],
         "equipo_id": equipo_id,
         "responsable_id": responsable_id,
     })
@@ -79,7 +81,7 @@ def test_solicitante_crea_ticket_con_responsable(client):
         ticket = Ticket.query.filter_by(titulo="Solicitud nueva").one()
         tipos = {p.tipo_participacion for p in ticket.participantes}
         assert tipos == {"Solicitante", "Responsable"}
-        assert ticket.folio.startswith("MT-")
+        assert ticket.folio.startswith("TCK-")
 
 
 def test_usuario_ajeno_no_consulta_ticket(client):

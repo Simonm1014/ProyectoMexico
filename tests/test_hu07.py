@@ -1,8 +1,8 @@
 import pytest
 
 from app import create_app, db
-from app.models import (Equipo, Rol, Ticket, TicketAsignacion,
-                        TicketParticipante, Usuario)
+from app.models import Rol, Ticket, TicketAsignacion, TicketParticipante, Usuario
+from catalogos import crear_catalogos, crear_equipo
 
 
 @pytest.fixture
@@ -34,10 +34,9 @@ def client():
             db.session.add(user)
             users[key] = user
 
-        equipo = Equipo(codigo="EQ-001", nombre="Bomba",
-                        area="Servicios", ubicacion="Cuarto")
-        db.session.add(equipo)
-        db.session.flush()
+        catalogos = crear_catalogos(db)
+        equipo = crear_equipo(db, catalogos, "EQ-001", "Bomba", "Servicios", ubicacion="Cuarto")
+        app.config["TIPO_ID"] = catalogos["tipos"]["Correctivo"].id_tipo
         ticket = Ticket(titulo="Fuga", descripcion="Hay una fuga",
                         creador=users["solicitante"], equipo=equipo)
         db.session.add(ticket)
@@ -69,7 +68,7 @@ def datos_asignacion(client, **cambios):
         nuevo_id = Usuario.query.filter_by(correo="nuevo@test.com").one().id_usuario
     return {
         "categoria": "Correctiva",
-        "tipo_solicitud": "Falla",
+        "tipo_id": client.application.config["TIPO_ID"],
         "responsable_id": nuevo_id,
         "motivo": "Especialización requerida",
         **cambios,
@@ -90,7 +89,8 @@ def test_administrador_clasifica_y_reasigna_con_historial(client):
         nuevo = Usuario.query.filter_by(correo="nuevo@test.com").one()
         anterior = Usuario.query.filter_by(correo="responsable@test.com").one()
         assert ticket.categoria == "Correctiva"
-        assert ticket.tipo_solicitud == "Falla"
+        assert ticket.tipo.nombre == "Correctivo"
+        assert ticket.id_responsable == nuevo.id_usuario
         assert db.session.query(TicketParticipante).filter_by(
             id_ticket=ticket_id,
             id_usuario=nuevo.id_usuario,
