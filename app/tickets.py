@@ -6,17 +6,18 @@ from uuid import uuid4
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template,
                    request, send_from_directory, session, url_for)
 from sqlalchemy import and_
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.orm import joinedload, selectinload
 from werkzeug.utils import secure_filename
-from . import db
+from . import db, estados as est
 from .auth import login_required
 from .paginacion import paginar
-from .models import (Equipo, Prioridad, Rol, Ticket, TicketAsignacion,
-                     TicketEvidencia, TicketParticipante, TipoSolicitud, Usuario)
+from .models import (Equipo, Prioridad, Rol, Ticket, TicketEvidencia,
+                     TicketParticipante, TicketPeriodoFueraServicio, TipoSolicitud, Usuario)
 
 bp = Blueprint("tickets", __name__, url_prefix="/tickets")
-ESTADOS = ("Abierto", "En progreso", "Resuelto", "Cerrado")
+ESTADOS = tuple(est.ESTADOS)  # Registrado, Asignado, En_atencion, ... (HU-08)
+OPCIONES_ESTADO = tuple(est.ESTADOS.items())  # (valor guardado, etiqueta mostrada)
 CATEGORIAS = ("Correctiva", "Preventiva", "Mejora")
 MAX_EVIDENCIA = 10 * 1024 * 1024
 TIPOS_EVIDENCIA = {
@@ -192,9 +193,10 @@ def lista():
     pagina_tickets, paginacion = paginar(tickets, "tickets.lista", por_pagina=15)
     resumen = {
         "total": len(todos),
-        "pendientes": sum(t.estado == "Abierto" for t in todos),
-        "en_proceso": sum(t.estado == "En progreso" for t in todos),
-        "urgentes": sum(bool(t.prioridad) and t.prioridad.nivel >= 3 and t.estado not in ("Resuelto", "Cerrado")
+        "pendientes": sum(t.estado in ("Registrado", "Asignado") for t in todos),
+        "en_proceso": sum(t.estado in ("En_atencion", "En_espera") for t in todos),
+        "urgentes": sum(bool(t.prioridad) and t.prioridad.nivel >= 3
+                        and t.estado not in ("Resuelto", *est.TERMINALES)
                         for t in todos),
     }
     puede_crear = usuario.rol.nombre in ("Solicitante", "Administrador")
@@ -204,7 +206,7 @@ def lista():
                            total_filtrados=len(tickets), resumen=resumen,
                            paginacion=paginacion,
                            opciones=opciones_filtro(todos),
-                           prioridades=prioridades_activas(), estados=ESTADOS)
+                           prioridades=prioridades_activas(), estados=OPCIONES_ESTADO)
 
 
 # --- HU-05: registro de tickets -----------------------------------------------------
@@ -267,6 +269,7 @@ def nuevo():
                 flash(mensaje)
             return formulario(400)
 
+        est.contexto_bd(usuario)  # los triggers del Sprint 3 leen quién actúa
         ticket = Ticket(titulo=titulo, descripcion=descripcion,
                         detectado_por=detectado, prioridad=prioridad, equipo=equipo,
                         creador=usuario, solicitante=usuario, responsable=responsable)
@@ -278,13 +281,10 @@ def nuevo():
             TicketParticipante(id_ticket=ticket.id_ticket, id_usuario=responsable.id_usuario,
                                tipo_participacion="Responsable"),
         ])
-        db.session.add(TicketAsignacion(
-            id_ticket=ticket.id_ticket,
-            responsable_anterior_id=None,
-            responsable_nuevo_id=responsable.id_usuario,
-            realizado_por_id=usuario.id_usuario,
-            motivo=None,
-        ))
+        est.registrar_estado_inicial(ticket, usuario)
+        est.registrar_asignacion(ticket, responsable, None, usuario, None)
+        # Un ticket nuevo ya trae responsable: pasa de Registrado a Asignado.
+        est.cambiar_estado(ticket, "Asignado", usuario, "Responsable asignado al registrar")
         ruta_evidencia = None
         if contenido is not None:
             nombre_guardado = f"{uuid4().hex}{Path(nombre_original).suffix.lower()}"
@@ -321,12 +321,19 @@ def detalle(id_ticket):
     puede_gestionar = usuario.rol.nombre == "Administrador" or (
         participante and participante.tipo_participacion == "Responsable"
     )
-    puede_clasificar = usuario.rol.nombre in ("Administrador", "Responsable")
-    return render_template("ticket_detalle.html", ticket=ticket, puede_gestionar=puede_gestionar,
-                           puede_clasificar=puede_clasificar, responsables=responsables_activos(),
-                           categorias=CATEGORIAS, tipos_solicitud=tipos_activos(),
-                           responsable_actual=responsable_actual(ticket),
-                           estados=ESTADOS, usuario=usuario)
+    puede_clasificar = (usuario.rol.nombre in ("Administrador", "Responsable")
+                        and ticket.estado not in est.TERMINALES)
+    periodo_abierto = next((p for p in ticket.periodos_fuera_servicio
+                            if p.fecha_fin is None), None)
+    return render_template(
+        "ticket_detalle.html", ticket=ticket, puede_gestionar=puede_gestionar,
+        puede_clasificar=puede_clasificar, responsables=responsables_activos(),
+        categorias=CATEGORIAS, tipos_solicitud=tipos_activos(),
+        responsable_actual=responsable_actual(ticket),
+        transiciones=[(e, est.etiqueta(e)) for e in est.transiciones_disponibles(ticket)],
+        tiempos=est.calcular_tiempos(ticket.historial, ticket.periodos_fuera_servicio,
+                                     ticket.estado),
+        periodo_abierto=periodo_abierto, usuario=usuario)
 
 
 # --- HU-07: clasificación y asignación ---------------------------------------------
@@ -344,6 +351,8 @@ def clasificar_y_asignar(id_ticket):
     responsable = db.session.get(Usuario, responsable_id) if responsable_id else None
     actual = responsable_actual(ticket)
     errores = []
+    if ticket.estado in est.TERMINALES:
+        errores.append("Un ticket cerrado, cancelado o duplicado ya no se puede reasignar.")
     if categoria not in CATEGORIAS:
         errores.append("Selecciona una categoría válida.")
     if not tipo or not tipo.estado:
@@ -362,6 +371,7 @@ def clasificar_y_asignar(id_ticket):
             flash(mensaje)
         return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
 
+    est.contexto_bd(usuario, motivo_asignacion=motivo)
     ticket.categoria = categoria
     ticket.tipo = tipo
 
@@ -387,18 +397,28 @@ def clasificar_y_asignar(id_ticket):
                 id_usuario=responsable.id_usuario,
                 tipo_participacion="Responsable",
             ))
-        db.session.add(TicketAsignacion(
-            id_ticket=ticket.id_ticket,
-            responsable_anterior_id=actual.id_usuario if actual else None,
-            responsable_nuevo_id=responsable.id_usuario,
-            realizado_por_id=usuario.id_usuario,
-            motivo=motivo if actual else None,
-        ))
+        est.registrar_asignacion(ticket, responsable, actual, usuario,
+                                 motivo if actual else None)
     ticket.responsable = responsable  # id_responsable siempre refleja a la participación
+    db.session.flush()
+    if ticket.estado == "Registrado":  # ya tiene responsable: queda Asignado
+        est.cambiar_estado(ticket, "Asignado", usuario, "Responsable asignado")
 
-    db.session.commit()
+    if not _confirmar():
+        return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
     flash("Clasificación y asignación actualizadas.")
     return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
+
+
+def _confirmar():
+    """Commit con el mensaje de un RAISE de los triggers si la base rechaza el cambio."""
+    try:
+        db.session.commit()
+        return True
+    except DBAPIError as error:
+        db.session.rollback()
+        flash(est.mensaje_bd(error))
+        return False
 
 
 @bp.route("/<int:id_ticket>/evidencias/<int:id_evidencia>")
@@ -417,14 +437,87 @@ def descargar_evidencia(id_ticket, id_evidencia):
     )
 
 
+# --- HU-08: estados, historial y fuera de servicio --------------------------------
+
+def _ticket_relacionado(usuario, valor):
+    """Ticket que continúa la atención de un duplicado: por folio (TCK-000012) o por id.
+
+    Un responsable solo puede indicar tickets donde participa; si no, se trata como
+    inexistente para no revelar tickets ajenos."""
+    valor = (valor or "").strip()
+    if not valor:
+        return None
+    ticket = Ticket.query.filter(Ticket.folio.ilike(valor)).first()
+    if ticket is None and valor.isdigit():
+        ticket = db.session.get(Ticket, int(valor))
+    if ticket is None:
+        return None
+    if usuario.rol.nombre != "Administrador" and not TicketParticipante.query.filter_by(
+            id_ticket=ticket.id_ticket, id_usuario=usuario.id_usuario).first():
+        return None
+    return ticket
+
+
 @bp.route("/<int:id_ticket>/estado", methods=["POST"])
 @roles_requeridos("Responsable", "Administrador")
 def actualizar_estado(id_ticket):
     ticket = ticket_autorizado(id_ticket, ("Responsable",))
-    estado = request.form.get("estado")
-    if estado not in ESTADOS:
+    usuario = usuario_actual()
+    destino = request.form.get("estado", "")
+    if destino not in est.ESTADOS:
         abort(400)
-    ticket.estado = estado
-    db.session.commit()
-    flash("Estado actualizado.")
+    motivo = request.form.get("motivo", "").strip()
+    relacionado = None
+    if destino == "Duplicado":
+        relacionado = _ticket_relacionado(usuario, request.form.get("ticket_relacionado"))
+        if relacionado is None:
+            flash("Indica un ticket válido que continuará la atención (folio o id).")
+            return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
+    try:
+        est.cambiar_estado(ticket, destino, usuario, motivo, relacionado)
+    except est.ErrorEstado as error:
+        db.session.rollback()
+        flash(str(error))
+        return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
+    if _confirmar():
+        flash(f"Estado actualizado: {est.etiqueta(destino)}.")
+    return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
+
+
+@bp.route("/<int:id_ticket>/fuera-servicio/iniciar", methods=["POST"])
+@roles_requeridos("Responsable", "Administrador")
+def iniciar_fuera_servicio(id_ticket):
+    ticket = ticket_autorizado(id_ticket, ("Responsable",))
+    usuario = usuario_actual()
+    motivo = request.form.get("motivo", "").strip()
+    error = None
+    if ticket.estado != "En_atencion":
+        error = "El fuera de servicio se registra durante la atención activa."
+    elif any(p.fecha_fin is None for p in ticket.periodos_fuera_servicio):
+        error = "El ticket ya tiene un periodo fuera de servicio abierto."
+    elif not motivo or len(motivo) > est.MAX_MOTIVO:
+        error = f"Indica un motivo de hasta {est.MAX_MOTIVO} caracteres."
+    if error:
+        flash(error)
+        return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
+    est.contexto_bd(usuario)
+    db.session.add(TicketPeriodoFueraServicio(
+        ticket=ticket, id_usuario=usuario.id_usuario, motivo=motivo,
+        fecha_inicio=est.ahora()))
+    if _confirmar():
+        flash("Periodo fuera de servicio iniciado.")
+    return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
+
+
+@bp.route("/<int:id_ticket>/fuera-servicio/finalizar", methods=["POST"])
+@roles_requeridos("Responsable", "Administrador")
+def finalizar_fuera_servicio(id_ticket):
+    ticket = ticket_autorizado(id_ticket, ("Responsable",))
+    periodo = next((p for p in ticket.periodos_fuera_servicio if p.fecha_fin is None), None)
+    if periodo is None:
+        flash("No existe un periodo fuera de servicio abierto.")
+    else:
+        periodo.fecha_fin = est.ahora()
+        if _confirmar():
+            flash("Periodo fuera de servicio finalizado.")
     return redirect(url_for("tickets.detalle", id_ticket=id_ticket))

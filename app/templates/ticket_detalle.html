@@ -10,7 +10,7 @@
     <h1>{{ codigo(ticket) }}</h1>
     <p>Registrado el {{ ticket.fecha_creacion.strftime('%d/%m/%Y a las %H:%M') }} por {{ solicitantes(ticket) }}</p>
   </div>
-  <div class="detail-actions"><span class="badge state large">{{ ticket.estado }}</span></div>
+  <div class="detail-actions"><span class="badge state large">{{ ticket.estado|estado_etiqueta }}</span></div>
 </div>
 
 <div class="detail-layout">
@@ -69,13 +69,84 @@
     </section>
     {% endif %}
 
+    {% if ticket.duplicado_de %}
+    <section class="notice"><span>⧉</span><div><strong>Ticket duplicado</strong><p>La atención continúa en <a href="{{ url_for('tickets.detalle', id_ticket=ticket.duplicado_de.id_ticket) if ticket.duplicado_de else '#' }}">{{ codigo(ticket.duplicado_de) }}</a>.</p></div></section>
+    {% endif %}
+    {% if ticket.motivo_cancelacion %}
+    <section class="notice"><span>⊘</span><div><strong>Ticket cancelado</strong><p>Motivo: {{ ticket.motivo_cancelacion }}</p></div></section>
+    {% endif %}
+
     {% if puede_gestionar %}
     <section class="panel detail-panel">
-      <form class="state-form status-form" method="post" action="{{ url_for('tickets.actualizar_estado', id_ticket=ticket.id_ticket) }}">
-        <label><span class="field-label">Cambiar estado</span>
-          <select id="estado" name="estado">{% for e in estados %}<option {% if e == ticket.estado %}selected{% endif %}>{{ e }}</option>{% endfor %}</select></label>
-        <button class="button primary" type="submit">Guardar</button>
+      <div class="panel-heading"><div><h2>Actualizar estado</h2><p>Solo se muestran las transiciones permitidas desde «{{ ticket.estado|estado_etiqueta }}».</p></div></div>
+      {% if transiciones %}
+      <form class="status-form" method="post" action="{{ url_for('tickets.actualizar_estado', id_ticket=ticket.id_ticket) }}">
+        <div class="form-grid" style="margin-top:16px">
+          <label class="span-2"><span class="field-label">Nuevo estado <b>*</b></span>
+            <select id="estado" name="estado" required>
+              {% for valor, nombre in transiciones %}<option value="{{ valor }}">{{ nombre }}</option>{% endfor %}
+            </select></label>
+          <label class="span-2"><span class="field-label">Motivo (obligatorio para espera, duplicado y cancelación)</span>
+            <textarea name="motivo" maxlength="2000" rows="3" placeholder="Explica el cambio de estado"></textarea></label>
+          <label class="span-2"><span class="field-label">Ticket que continuará la atención (solo para duplicado)</span>
+            <input name="ticket_relacionado" placeholder="Folio, por ejemplo TCK-000012"></label>
+        </div>
+        <div class="form-actions" style="margin-top:16px"><button class="button primary" type="submit">Guardar estado</button></div>
       </form>
+      {% else %}
+      <p class="muted-text" style="margin-top:14px">«{{ ticket.estado|estado_etiqueta }}» es un estado final: no hay más transiciones.</p>
+      {% endif %}
+    </section>
+
+    <section class="panel detail-panel">
+      <div class="panel-heading"><div><h2>Equipo fuera de servicio</h2><p>Registra el tiempo en que el equipo no estuvo disponible por este ticket.</p></div></div>
+      {% if periodo_abierto %}
+      <p style="margin-top:14px">Abierto desde {{ periodo_abierto.fecha_inicio.strftime('%d/%m/%Y %H:%M') }}. Motivo: {{ periodo_abierto.motivo }}</p>
+      <form method="post" action="{{ url_for('tickets.finalizar_fuera_servicio', id_ticket=ticket.id_ticket) }}" style="margin-top:12px">
+        <button class="button secondary" type="submit">Finalizar periodo</button>
+      </form>
+      {% elif ticket.estado == 'En_atencion' %}
+      <form method="post" action="{{ url_for('tickets.iniciar_fuera_servicio', id_ticket=ticket.id_ticket) }}">
+        <div class="form-grid" style="margin-top:16px">
+          <label class="span-2"><span class="field-label">Motivo <b>*</b></span>
+            <textarea name="motivo" maxlength="2000" rows="2" required></textarea></label>
+        </div>
+        <div class="form-actions" style="margin-top:16px"><button class="button secondary" type="submit">Iniciar periodo fuera de servicio</button></div>
+      </form>
+      {% else %}
+      <p class="muted-text" style="margin-top:14px">Solo se inicia mientras el ticket está en atención.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    <section class="panel detail-panel">
+      <div class="panel-heading"><div><h2>Historial de estados</h2><p>Cada cambio queda registrado y no se puede modificar</p></div></div>
+      {% if ticket.historial %}
+      <ol class="timeline">
+        {% for h in ticket.historial %}
+        <li><span class="timeline-dot"></span><div>
+          <div class="timeline-meta"><strong>{{ h.estado_anterior|estado_etiqueta if h.estado_anterior else '—' }} → {{ h.estado_nuevo|estado_etiqueta }}</strong><time>{{ h.fecha_cambio.strftime('%d/%m/%Y %H:%M') }}</time></div>
+          <p>{% if h.usuario %}por {{ h.usuario.nombre }} {{ h.usuario.apellido }}{% else %}Sistema / línea base{% endif %}{% if h.ticket_relacionado %} · continúa en {{ codigo(h.ticket_relacionado) }}{% endif %}</p>
+          {% if h.motivo %}<blockquote>Motivo: {{ h.motivo }}</blockquote>{% endif %}
+        </div></li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      <p class="muted-text" style="margin-top:14px">Aún no hay cambios de estado registrados.</p>
+      {% endif %}
+    </section>
+
+    {% if ticket.periodos_fuera_servicio %}
+    <section class="panel detail-panel">
+      <div class="panel-heading"><div><h2>Periodos fuera de servicio</h2><p>Tiempo en que el equipo no estuvo disponible</p></div></div>
+      <ol class="timeline">
+        {% for p in ticket.periodos_fuera_servicio %}
+        <li><span class="timeline-dot"></span><div>
+          <div class="timeline-meta"><strong>{{ p.fecha_inicio.strftime('%d/%m/%Y %H:%M') }} → {{ p.fecha_fin.strftime('%d/%m/%Y %H:%M') if p.fecha_fin else 'En curso' }}</strong><time>{{ p.usuario.nombre }} {{ p.usuario.apellido }}</time></div>
+          <blockquote>Motivo: {{ p.motivo }}</blockquote>
+        </div></li>
+        {% endfor %}
+      </ol>
     </section>
     {% endif %}
 
@@ -86,7 +157,7 @@
         {% for asignacion in ticket.asignaciones %}
         <li><span class="timeline-dot"></span><div>
           <div class="timeline-meta"><strong>{{ asignacion.responsable_nuevo.nombre }} {{ asignacion.responsable_nuevo.apellido }}</strong><time>{{ asignacion.fecha_creacion.strftime('%d/%m/%Y %H:%M') }}</time></div>
-          <p>{% if asignacion.responsable_anterior %}Reasignado desde {{ asignacion.responsable_anterior.nombre }} {{ asignacion.responsable_anterior.apellido }}{% else %}Primera asignación{% endif %} · por {{ asignacion.realizado_por.nombre }} {{ asignacion.realizado_por.apellido }}</p>
+          <p>{% if asignacion.responsable_anterior %}Reasignado desde {{ asignacion.responsable_anterior.nombre }} {{ asignacion.responsable_anterior.apellido }}{% else %}Primera asignación{% endif %} {% if asignacion.realizado_por %}· por {{ asignacion.realizado_por.nombre }} {{ asignacion.realizado_por.apellido }}{% endif %}</p>
           {% if asignacion.motivo %}<blockquote>Motivo: {{ asignacion.motivo }}</blockquote>{% endif %}
         </div></li>
         {% endfor %}
@@ -109,6 +180,14 @@
         <div><dt>Responsable</dt><dd>{% if responsable_actual %}{{ responsable_actual.nombre }} {{ responsable_actual.apellido }}{% else %}Pendiente de asignación{% endif %}</dd></div>
         <div><dt>Área</dt><dd>{{ ticket.equipo.area.nombre if ticket.equipo else '—' }}</dd></div>
         <div><dt>Fecha de registro</dt><dd>{{ ticket.fecha_creacion.strftime('%d/%m/%Y %H:%M') }}</dd></div>
+      </dl>
+    </section>
+    <section class="panel detail-panel">
+      <h2>Tiempos</h2>
+      <dl class="info-list">
+        <div><dt>Atención</dt><dd>{{ tiempos.atencion }}<small>Neta: sin fuera de servicio</small></dd></div>
+        <div><dt>En espera</dt><dd>{{ tiempos.espera }}</dd></div>
+        <div><dt>Fuera de servicio</dt><dd>{{ tiempos.fuera_servicio }}</dd></div>
       </dl>
     </section>
     <section class="panel detail-panel">

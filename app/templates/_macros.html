@@ -1,5 +1,5 @@
 {% macro estado_badge(estado) -%}
-<span class="badge state">{{ estado }}</span>
+<span class="badge state state-{{ estado|lower }}">{{ estado|estado_etiqueta }}</span>
 {%- endmacro %}
 
 {% macro prioridad_badge(prioridad) -%}

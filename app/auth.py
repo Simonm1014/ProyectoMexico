@@ -106,8 +106,8 @@ def home():
     usuario = usuario_actual()
     tickets = tickets_visibles(usuario)
     resumen = {
-        "abiertos": sum(t.estado == "Abierto" for t in tickets),
-        "en_progreso": sum(t.estado == "En progreso" for t in tickets),
+        "abiertos": sum(t.estado in ("Registrado", "Asignado") for t in tickets),
+        "en_progreso": sum(t.estado in ("En_atencion", "En_espera") for t in tickets),
         "resueltos": sum(t.estado in ("Resuelto", "Cerrado") for t in tickets),
     }
     puede_crear = usuario.rol.nombre in ("Solicitante", "Administrador")

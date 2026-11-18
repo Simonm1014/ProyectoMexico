@@ -32,7 +32,8 @@ def client():
         app.config["EQUIPO_ID"] = equipo.id_equipo
         app.config["PRIORIDAD_ID"] = catalogos["prioridades"]["Media"].id_prioridad
         app.config["DETECTOR_ID"] = users["solicitante"].id_usuario
-        ticket = Ticket(titulo="Ticket privado", descripcion="Descripción", creador=users["solicitante"])
+        ticket = Ticket(titulo="Ticket privado", descripcion="Descripción", creador=users["solicitante"],
+                        responsable=users["responsable"])
         db.session.add(ticket)
         db.session.flush()
         db.session.add_all([
@@ -60,7 +61,7 @@ def test_solicitante_ve_solo_sus_tickets_y_no_cambia_estado(client):
     respuesta = client.post(f"/tickets/{ticket_id}/estado", data={"estado": "Cerrado"})
     assert respuesta.status_code == 403
     with client.application.app_context():
-        assert db.session.get(Ticket, ticket_id).estado == "Abierto"
+        assert db.session.get(Ticket, ticket_id).estado == "Registrado"
 
 
 def test_solicitante_crea_ticket_con_responsable(client):
@@ -97,16 +98,16 @@ def test_responsable_no_asignado_no_modifica_ticket(client):
     respuesta = client.post(f"/tickets/{ticket_id}/estado", data={"estado": "Cerrado"})
     assert respuesta.status_code == 404
     with client.application.app_context():
-        assert db.session.get(Ticket, ticket_id).estado == "Abierto"
+        assert db.session.get(Ticket, ticket_id).estado == "Registrado"
 
 
 def test_responsable_asignado_actualiza_estado(client):
     login(client, "responsable")
     ticket_id = client.application.config["TICKET_ID"]
-    respuesta = client.post(f"/tickets/{ticket_id}/estado", data={"estado": "En progreso"})
+    respuesta = client.post(f"/tickets/{ticket_id}/estado", data={"estado": "Asignado"})
     assert respuesta.status_code == 302
     with client.application.app_context():
-        assert db.session.get(Ticket, ticket_id).estado == "En progreso"
+        assert db.session.get(Ticket, ticket_id).estado == "Asignado"
 
 
 def test_administrador_consulta_y_gestiona_ticket(client):

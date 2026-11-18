@@ -14,8 +14,8 @@
 
 <section class="stat-grid" aria-label="Resumen">
   <article class="stat-card"><span>Tickets visibles</span><strong>{{ resumen.total }}</strong><small>Según tu nivel de acceso</small></article>
-  <article class="stat-card"><span>Por atender</span><strong>{{ resumen.pendientes }}</strong><small class="stat-blue">Abiertos</small></article>
-  <article class="stat-card"><span>En proceso</span><strong>{{ resumen.en_proceso }}</strong><small class="stat-blue">En progreso</small></article>
+  <article class="stat-card"><span>Por atender</span><strong>{{ resumen.pendientes }}</strong><small class="stat-blue">Registrados y asignados</small></article>
+  <article class="stat-card"><span>En proceso</span><strong>{{ resumen.en_proceso }}</strong><small class="stat-blue">En atención o en espera</small></article>
   <article class="stat-card"><span>Atención urgente</span><strong class="stat-orange">{{ resumen.urgentes }}</strong><small>Prioridad alta o crítica sin resolver</small></article>
 </section>
 
@@ -48,7 +48,7 @@
         </select></label>
       <label><span class="field-label">Estado</span>
         <select name="estado"><option value="">Todos</option>
-          {% for e in estados %}<option value="{{ e }}" {% if filtros.estado == e %}selected{% endif %}>{{ e }}</option>{% endfor %}
+          {% for valor, nombre in estados %}<option value="{{ valor }}" {% if filtros.estado == valor %}selected{% endif %}>{{ nombre }}</option>{% endfor %}
         </select></label>
     </div>
     <div class="filter-actions">

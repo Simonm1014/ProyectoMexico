@@ -59,9 +59,9 @@ def client(tmp_path):
             ])
             return t
 
-        ticket(FOLIOS[0], "Fuga en bomba", e1, "Alta", "Abierto", u["sol1"], u["resp1"])
-        ticket(FOLIOS[1], "Aire sin enfriar", e2, "Media", "En progreso", u["sol1"], u["resp2"])
-        ticket(FOLIOS[2], "Tablero chispea", e3, "Critica", "Abierto", u["sol2"], u["resp1"])
+        ticket(FOLIOS[0], "Fuga en bomba", e1, "Alta", "Registrado", u["sol1"], u["resp1"])
+        ticket(FOLIOS[1], "Aire sin enfriar", e2, "Media", "En_atencion", u["sol1"], u["resp2"])
+        ticket(FOLIOS[2], "Tablero chispea", e3, "Critica", "Registrado", u["sol2"], u["resp1"])
         ticket(FOLIOS[3], "Ruido en bomba", e1, "Alta", "Cerrado", u["sol2"], u["resp2"])
         db.session.commit()
         app.config["IDS"] = {k: v.id_usuario for k, v in u.items()}
@@ -159,7 +159,7 @@ def test_filtros_simples_como_administrador(client):
     entrar(client, "admin")
     alta = cfg["PRIORIDADES"]["Alta"]
     assert folios(client.get(f"/tickets/?prioridad_id={alta}")) == {FOLIOS[0], FOLIOS[3]}
-    assert folios(client.get("/tickets/?estado=Abierto")) == {FOLIOS[0], FOLIOS[2]}
+    assert folios(client.get("/tickets/?estado=Registrado")) == {FOLIOS[0], FOLIOS[2]}
     servicios = cfg["AREAS"]["Servicios"]
     assert folios(client.get(f"/tickets/?area_id={servicios}")) == {FOLIOS[0], FOLIOS[2], FOLIOS[3]}
     admin = cfg["AREAS"]["Administración"]
@@ -178,9 +178,9 @@ def test_filtros_se_combinan_con_and(client):
     cfg = client.application.config
     entrar(client, "admin")
     alta, resp1 = cfg["PRIORIDADES"]["Alta"], cfg["IDS"]["resp1"]
-    r = client.get(f"/tickets/?prioridad_id={alta}&estado=Abierto&responsable_id={resp1}")
+    r = client.get(f"/tickets/?prioridad_id={alta}&estado=Registrado&responsable_id={resp1}")
     assert folios(r) == {FOLIOS[0]}
-    assert folios(client.get(f"/tickets/?prioridad_id={alta}&estado=En progreso")) == set()
+    assert folios(client.get(f"/tickets/?prioridad_id={alta}&estado=En_atencion")) == set()
 
 
 def test_filtros_dentro_de_los_tickets_autorizados(client):
@@ -222,7 +222,7 @@ def test_detalle_coincide_con_el_listado(client):
     texto = r.get_data(as_text=True)
     assert r.status_code == 200
     for esperado in (FOLIOS[0], "Fuga en bomba", "EQ-001", "Bomba", "Servicios",
-                     "Sofia Solicitante", "Rosa Responsable", "Alta", "Abierto"):
+                     "Sofia Solicitante", "Rosa Responsable", "Alta", "Registrado"):
         assert esperado in texto
     assert FOLIOS[1] not in texto
 

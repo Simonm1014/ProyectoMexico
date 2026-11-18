@@ -41,4 +41,7 @@ def create_app(config=None):
     app.register_blueprint(usuarios_bp)
     app.register_blueprint(catalogos_bp)
 
+    from .estados import etiqueta
+    app.add_template_filter(etiqueta, "estado_etiqueta")
+
     return app

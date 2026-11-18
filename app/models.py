@@ -140,7 +140,7 @@ class Ticket(db.Model):
     folio = db.Column(db.String(20), nullable=False, unique=True, default=_generar_folio)
     titulo = db.Column(db.String(150), nullable=False)
     descripcion = db.Column(db.Text)
-    estado = db.Column(db.String(30), nullable=False, default="Abierto")
+    estado = db.Column(db.String(30), nullable=False, default="Registrado")
     fecha_creacion = db.Column(db.DateTime, nullable=False, default=_ahora)
     fecha_actualizacion = db.Column(db.DateTime, default=_ahora, onupdate=_ahora)
     creado_por = db.Column(db.Integer, db.ForeignKey("usuarios.id_usuario"), nullable=False)
@@ -153,6 +153,9 @@ class Ticket(db.Model):
     id_prioridad = db.Column(db.Integer, db.ForeignKey("prioridades.id_prioridad"))
     # Extensión de HU-07 (no está en el SQL del Sprint 2): categoría del mantenimiento.
     categoria = db.Column(db.String(30))
+    # HU-08 (Sprint 3): ticket que continúa la atención de un duplicado y motivo de cancelación.
+    duplicado_de_ticket_id = db.Column(db.Integer, db.ForeignKey("tickets.id_ticket"))
+    motivo_cancelacion = db.Column(db.Text)
 
     creador = db.relationship("Usuario", foreign_keys=[creado_por])
     solicitante = db.relationship("Usuario", foreign_keys=[id_solicitante])
@@ -167,6 +170,15 @@ class Ticket(db.Model):
     asignaciones = db.relationship("TicketAsignacion", back_populates="ticket",
                                    cascade="all, delete-orphan",
                                    order_by="TicketAsignacion.fecha_creacion.desc()")
+    duplicado_de = db.relationship("Ticket", remote_side=[id_ticket],
+                                   foreign_keys=[duplicado_de_ticket_id])
+    historial = db.relationship("TicketHistorialEstado", back_populates="ticket",
+                                foreign_keys="TicketHistorialEstado.id_ticket",
+                                order_by="TicketHistorialEstado.fecha_cambio, "
+                                         "TicketHistorialEstado.id_historial")
+    periodos_fuera_servicio = db.relationship(
+        "TicketPeriodoFueraServicio", back_populates="ticket",
+        order_by="TicketPeriodoFueraServicio.fecha_inicio")
 
 
 class TicketEvidencia(db.Model):
@@ -196,18 +208,59 @@ class TicketParticipante(db.Model):
     usuario = db.relationship("Usuario")
 
 
+_BIGSERIAL = db.BigInteger().with_variant(db.Integer, "sqlite")
+
+
 class TicketAsignacion(db.Model):
-    """Historial de asignaciones (extensión de HU-07 sobre el esquema del Sprint 2)."""
+    """Historial de asignaciones (tabla del Sprint 3). En PostgreSQL lo escriben los
+    triggers; los nombres de atributo se conservan de HU-07."""
     __tablename__ = "ticket_asignaciones"
 
-    id_asignacion = db.Column(db.Integer, primary_key=True)
+    id_asignacion = db.Column(_BIGSERIAL, primary_key=True)
     id_ticket = db.Column(db.Integer, db.ForeignKey("tickets.id_ticket"), nullable=False)
-    responsable_anterior_id = db.Column(db.Integer, db.ForeignKey("usuarios.id_usuario"))
-    responsable_nuevo_id = db.Column(db.Integer, db.ForeignKey("usuarios.id_usuario"), nullable=False)
-    realizado_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id_usuario"), nullable=False)
-    motivo = db.Column(db.String(500))
-    fecha_creacion = db.Column(db.DateTime, nullable=False, default=_ahora)
+    responsable_anterior_id = db.Column("id_responsable_anterior", db.Integer,
+                                        db.ForeignKey("usuarios.id_usuario"))
+    responsable_nuevo_id = db.Column("id_responsable_nuevo", db.Integer,
+                                     db.ForeignKey("usuarios.id_usuario"), nullable=False)
+    realizado_por_id = db.Column("id_usuario_asignador", db.Integer,
+                                 db.ForeignKey("usuarios.id_usuario"))
+    motivo = db.Column(db.Text, nullable=False, default="Asignación inicial")
+    fecha_creacion = db.Column("fecha_asignacion", db.DateTime, nullable=False, default=_ahora)
     ticket = db.relationship("Ticket", back_populates="asignaciones")
     responsable_anterior = db.relationship("Usuario", foreign_keys=[responsable_anterior_id])
     responsable_nuevo = db.relationship("Usuario", foreign_keys=[responsable_nuevo_id])
     realizado_por = db.relationship("Usuario", foreign_keys=[realizado_por_id])
+
+
+class TicketHistorialEstado(db.Model):
+    """Cada cambio de estado (HU-08). En PostgreSQL lo escribe el trigger
+    `trg_historial_estado_*`; no se modifica ni se borra."""
+    __tablename__ = "ticket_historial_estados"
+
+    id_historial = db.Column(_BIGSERIAL, primary_key=True)
+    id_ticket = db.Column(db.Integer, db.ForeignKey("tickets.id_ticket"), nullable=False)
+    estado_anterior = db.Column(db.String(30))
+    estado_nuevo = db.Column(db.String(30), nullable=False)
+    motivo = db.Column(db.Text)
+    id_ticket_relacionado = db.Column(db.Integer, db.ForeignKey("tickets.id_ticket"))
+    id_usuario = db.Column(db.Integer, db.ForeignKey("usuarios.id_usuario"))
+    fecha_cambio = db.Column(db.DateTime, nullable=False, default=_ahora)
+
+    ticket = db.relationship("Ticket", back_populates="historial", foreign_keys=[id_ticket])
+    ticket_relacionado = db.relationship("Ticket", foreign_keys=[id_ticket_relacionado])
+    usuario = db.relationship("Usuario")
+
+
+class TicketPeriodoFueraServicio(db.Model):
+    """Periodos en que el equipo estuvo fuera de servicio por el ticket (HU-08)."""
+    __tablename__ = "ticket_periodos_fuera_servicio"
+
+    id_periodo = db.Column(_BIGSERIAL, primary_key=True)
+    id_ticket = db.Column(db.Integer, db.ForeignKey("tickets.id_ticket"), nullable=False)
+    id_usuario = db.Column(db.Integer, db.ForeignKey("usuarios.id_usuario"), nullable=False)
+    fecha_inicio = db.Column(db.DateTime, nullable=False, default=_ahora)
+    fecha_fin = db.Column(db.DateTime)
+    motivo = db.Column(db.Text, nullable=False)
+
+    ticket = db.relationship("Ticket", back_populates="periodos_fuera_servicio")
+    usuario = db.relationship("Usuario")

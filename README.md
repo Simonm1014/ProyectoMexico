@@ -1,4 +1,4 @@
-# HU-01 a HU-07 — Aplicación integrada (incluye HU-04)
+# HU-01 a HU-08 — Aplicación integrada
 
 Integra autenticación (HU-01), autorización por rol y participación en tickets (HU-02), administración de usuarios y roles (HU-03), y registro de tickets de mantenimiento (HU-05).
 
@@ -12,7 +12,7 @@ La interfaz usa los mockups del equipo (`app/static/css/mockups.css` y `app/temp
 - **Catálogos** (`GET /catalogos`, solo permiso `gestionar_catalogos`): áreas, categorías, tipos de solicitud y prioridades, con búsqueda, filtro por estado, paginación y conteo de uso. Los valores se **desactivan, no se borran**; un área o categoría con equipos activos no se puede desactivar.
 - Registro y edición de equipos: `GET /equipos/nuevo`, `GET /equipos/<id>/editar` (administrador). Un equipo inactivo no aparece al crear tickets.
 - Las rutas JSON del Sprint 2 siguen disponibles enviando `Accept: application/json` (por ejemplo `GET /equipos`, `GET /catalogos/areas`).
-- El mockup incluía una pestaña «Estados»; no existe porque el estado del ticket es una lista fija en el código (Abierto, En progreso, Resuelto, Cerrado).
+- El mockup incluía una pestaña «Estados»; no existe porque los estados son fijos y los valida el esquema (HU-08).
 
 ## Registro de tickets (HU-05)
 
@@ -26,7 +26,24 @@ Las prioridades del catálogo son Baja, Media, Alta y Crítica. Los equipos refe
 
 Administradores y responsables asignados pueden clasificar el ticket con categoría Correctiva, Preventiva o Mejora y tipo Falla, Incidente, Servicio o Requerimiento. El responsable debe tener el rol `Responsable` y estar activo.
 
-Una asignación inicial y cada reasignación quedan registradas en `ticket_asignaciones`. La reasignación exige un motivo de hasta 500 caracteres. El historial conserva responsable anterior, responsable nuevo, usuario que realizó el cambio, fecha y explicación. No se admite una reasignación a una cuenta inactiva o con otro rol.
+Una asignación inicial y cada reasignación quedan registradas en `ticket_asignaciones` (en PostgreSQL las escribe el trigger). La reasignación exige un motivo de hasta 500 caracteres. El historial conserva responsable anterior, responsable nuevo, usuario que realizó el cambio, fecha y explicación. No se admite una reasignación a una cuenta inactiva o con otro rol.
+
+## Estados, historial y tiempos (HU-08)
+
+Estados: Registrado, Asignado, En atención, En espera, Resuelto, Cerrado, Duplicado, Cancelado (se guardan como `En_atencion`, `En_espera`). Transiciones permitidas (idénticas a las del trigger `fn_validar_estado_ticket`):
+
+- Registrado → Asignado, Cancelado, Duplicado
+- Asignado → En atención, Cancelado, Duplicado
+- En atención ⇄ En espera; ambos → Resuelto, Cancelado, Duplicado
+- Resuelto → Cerrado. Cerrado, Duplicado y Cancelado son finales.
+
+Reglas: para pasar a Asignado o posteriores el ticket necesita responsable; En espera, Cancelado y Duplicado exigen motivo (hasta 2000 caracteres); Duplicado exige el folio (o id) de otro ticket activo al que el usuario tenga acceso, y Cancelado guarda `motivo_cancelacion`. Un ticket creado con responsable (HU-05) o al que se le asigna uno (HU-07) pasa de Registrado a Asignado. Un ticket cerrado, cancelado o duplicado ya no se reasigna.
+
+Quién: administrador o responsable del ticket (`POST /tickets/<id>/estado`). El solicitante recibe 403 y un responsable ajeno 404.
+
+Historial y tiempos: cada cambio queda en `ticket_historial_estados` con actor, motivo y ticket relacionado; no se puede modificar. El detalle muestra además el tiempo **en atención** (neto: se descuenta el fuera de servicio), **en espera** y **fuera de servicio**. El fuera de servicio se registra en `ticket_periodos_fuera_servicio` mientras el ticket está En atención (un solo periodo abierto); se cierra a mano o solo al resolver/cerrar/cancelar/duplicar.
+
+Cómo se aplica en PostgreSQL: la aplicación valida primero (mensajes claros) y luego informa al esquema quién actúa y por qué con `set_config('app.usuario_id' / 'app.motivo_estado' / 'app.motivo_asignacion', …, true)`; los triggers repiten la validación y escriben historial y asignaciones, por lo que **no** se insertan a mano. En SQLite (pruebas) no hay triggers y `app/estados.py` replica ese registro.
 
 ## Consulta de tickets (HU-06)
 
@@ -56,7 +73,7 @@ Solo los roles que tengan el permiso persistido `gestionar_usuarios` pueden cons
 
 1. Copia `.env.example` a `.env` y completa el usuario, contraseña y puerto de PostgreSQL. Configura también un valor aleatorio para `SECRET_KEY`. No exportes ni compartas `.env`.
 2. La URI del ejemplo ya utiliza la base `Mexico`. Si las credenciales contienen caracteres especiales, codifícalos en formato URL.
-3. Ejecuta `schema.sql` conectado a una base `Mexico` **vacía**. Es el esquema consolidado Sprint 1 + Sprint 2 (catálogos, secuencia de folios, `ticket_evidencias`, `ticket_asignaciones` y `tickets.categoria` de HU-07) y es idempotente. No ejecutes encima el SQL original del Sprint 2.
+3. Ejecuta `schema.sql` conectado a una base `Mexico` **vacía**. Es el `Proyecto_IngSoft_Sprint1-2-3.sql` del equipo sin cambios (triggers, historiales, comentarios, vistas) más un bloque final de extensiones (`tickets.categoria` de HU-07 y permisos de HU-04). No lo ejecutes sobre una base que ya tiene tablas: bórrala y créala de nuevo. Luego `python seed.py` (usuarios, equipos y tickets de demostración).
 4. Ejecuta `seed.py` para insertar las cuentas y equipos ficticios de demostración. Es idempotente. Las cuentas usan `Clave123`; elimina o cambia esas cuentas antes de cualquier uso real.
 
 ## Ejecutar usando el entorno virtual ya establecido

@@ -1,5 +1,6 @@
-from app import create_app, db
-from app.models import Area, CategoriaEquipo, Equipo, Rol, Usuario
+from app import create_app, db, estados as est
+from app.models import (Area, CategoriaEquipo, Equipo, Prioridad, Rol, Ticket,
+                        TicketParticipante, Usuario)
 
 app = create_app()
 
@@ -24,6 +25,54 @@ EQUIPOS = [
     ("EQ-005", "Servidor de archivos", "Sistemas", "Computadores", "Sala de servidores"),
 ]
 
+# (título, equipo, prioridad, solicitante, responsable, pasos). Cada paso es
+# (estado destino, motivo). Sin responsable el ticket se queda en Registrado.
+TICKETS = [
+    ("Fuga en la bomba de agua", "EQ-001", "Alta", "solicitante@test.com", "responsable@test.com",
+     [("En_atencion", None)]),
+    ("Aire acondicionado sin enfriar", "EQ-002", "Media", "solicitante@test.com", "2responsable@test.com",
+     [("En_atencion", None), ("En_espera", "Esperando repuesto del compresor")]),
+    ("Tablero eléctrico con chispas", "EQ-003", "Critica", "activo@test.com", "responsable@test.com",
+     []),
+    ("Elevador detenido en el piso 2", "EQ-004", "Alta", "activo@test.com", "2responsable@test.com",
+     [("En_atencion", None), ("Resuelto", None)]),
+    ("Servidor de archivos lento", "EQ-005", "Baja", "solicitante@test.com", None, []),
+]
+
+
+def crear_tickets_demo():
+    """Tickets de demostración creados con la misma lógica que la aplicación."""
+    if Ticket.query.count():
+        return
+    usuarios = {u.correo: u for u in Usuario.query.all()}
+    equipos = {e.codigo: e for e in Equipo.query.all()}
+    prioridades = {p.nombre: p for p in Prioridad.query.all()}
+    for titulo, codigo, prioridad, sol, resp, pasos in TICKETS:
+        solicitante = usuarios[sol]
+        responsable = usuarios[resp] if resp else None
+        est.contexto_bd(solicitante)
+        ticket = Ticket(titulo=titulo, descripcion=f"{titulo}. Reportado para pruebas.",
+                        creador=solicitante, solicitante=solicitante,
+                        detectado_por=solicitante, equipo=equipos[codigo],
+                        prioridad=prioridades[prioridad], responsable=responsable)
+        db.session.add(ticket)
+        db.session.flush()
+        db.session.add(TicketParticipante(id_ticket=ticket.id_ticket,
+                                          id_usuario=solicitante.id_usuario,
+                                          tipo_participacion="Solicitante"))
+        est.registrar_estado_inicial(ticket, solicitante)
+        if responsable:
+            db.session.add(TicketParticipante(id_ticket=ticket.id_ticket,
+                                              id_usuario=responsable.id_usuario,
+                                              tipo_participacion="Responsable"))
+            est.registrar_asignacion(ticket, responsable, None, solicitante, None)
+            est.cambiar_estado(ticket, "Asignado", solicitante, "Responsable asignado al registrar")
+        db.session.commit()
+        for destino, motivo in pasos:
+            est.cambiar_estado(ticket, destino, responsable, motivo or "")
+            db.session.commit()
+
+
 with app.app_context():
     roles = {r.nombre: r for r in Rol.query.all()}
     if not roles:
@@ -45,4 +94,5 @@ with app.app_context():
                                   area=areas[area], categoria=categorias[categoria],
                                   estado=True))
     db.session.commit()
-    print("Usuarios y equipos de demostración listos.")
+    crear_tickets_demo()
+    print("Usuarios, equipos y tickets de demostración listos.")
