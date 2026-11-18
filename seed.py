@@ -1,6 +1,6 @@
 from app import create_app, db, estados as est
 from app.models import (Area, CategoriaEquipo, Equipo, Prioridad, Rol, Ticket,
-                        TicketParticipante, Usuario)
+                        TicketComentario, TicketParticipante, Usuario)
 
 app = create_app()
 
@@ -70,6 +70,12 @@ def crear_tickets_demo():
         db.session.commit()
         for destino, motivo in pasos:
             est.cambiar_estado(ticket, destino, responsable, motivo or "")
+            db.session.commit()
+        if responsable and pasos:  # HU-09: comentarios de ejemplo en el seguimiento
+            for autor, texto in ((responsable, "Diagnóstico inicial: se revisó el equipo en sitio."),
+                                 (solicitante, "Gracias, avísenme cuando esté listo.")):
+                db.session.add(TicketComentario(ticket=ticket, id_usuario=autor.id_usuario,
+                                                comentario=texto, fecha_creacion=est.ahora()))
             db.session.commit()
 
 

@@ -30,7 +30,7 @@
     </div>
   </aside>
   <main class="main-area">
-    <header class="topbar"><div class="breadcrumbs"><a href="{{ url_for('auth.home') }}">Inicio</a><span>›</span><span>{% block crumb %}Mantenimiento{% endblock %}</span></div><div class="access"><i></i>Acceso autorizado</div></header>
+    <header class="topbar"><div class="breadcrumbs"><a href="{{ url_for('auth.home') }}">Inicio</a><span>›</span><span>{% block crumb %}Mantenimiento{% endblock %}</span></div><div class="topbar-right"><div class="access"><i></i>Acceso autorizado</div><form method="post" action="{{ url_for('auth.logout') }}"><button class="button secondary small" type="submit">Cerrar sesión</button></form></div></header>
     <section class="page-content">
       {% with mensajes = get_flashed_messages() %}
         {% for m in mensajes %}<div class="flash" role="status">{{ m }}</div>{% endfor %}

@@ -1,4 +1,4 @@
-# HU-01 a HU-08 — Aplicación integrada
+# HU-01 a HU-09 — Aplicación integrada
 
 Integra autenticación (HU-01), autorización por rol y participación en tickets (HU-02), administración de usuarios y roles (HU-03), y registro de tickets de mantenimiento (HU-05).
 
@@ -44,6 +44,15 @@ Quién: administrador o responsable del ticket (`POST /tickets/<id>/estado`). El
 Historial y tiempos: cada cambio queda en `ticket_historial_estados` con actor, motivo y ticket relacionado; no se puede modificar. El detalle muestra además el tiempo **en atención** (neto: se descuenta el fuera de servicio), **en espera** y **fuera de servicio**. El fuera de servicio se registra en `ticket_periodos_fuera_servicio` mientras el ticket está En atención (un solo periodo abierto); se cierra a mano o solo al resolver/cerrar/cancelar/duplicar.
 
 Cómo se aplica en PostgreSQL: la aplicación valida primero (mensajes claros) y luego informa al esquema quién actúa y por qué con `set_config('app.usuario_id' / 'app.motivo_estado' / 'app.motivo_asignacion', …, true)`; los triggers repiten la validación y escriben historial y asignaciones, por lo que **no** se insertan a mano. En SQLite (pruebas) no hay triggers y `app/estados.py` replica ese registro.
+
+## Comentarios y evidencias (HU-09)
+
+En el detalle del ticket, el panel **Seguimiento** permite agregar un comentario (obligatorio, hasta 2000 caracteres, el texto se escapa al mostrarlo) con una evidencia opcional (JPG, PNG o PDF, máximo 10 MB). Pueden comentar el solicitante y el responsable del ticket y los administradores; un usuario ajeno recibe 404 y sin sesión se redirige al login. Se permite comentar también en tickets cerrados, para dejar notas posteriores.
+
+- **Autor y fecha:** salen de la sesión y del servidor, nunca del formulario. No existen rutas para editar o borrar comentarios; además el trigger `trg_proteger_comentario` (PostgreSQL) y el modelo (`TicketComentario`) rechazan cambiar autor, fecha o ticket y borrar.
+- **Evidencias:** se validan extensión, firma del contenido, nombre y tamaño (10 MB exactos se aceptan). Si el archivo es inválido no se guarda ni el comentario. Los archivos se guardan fuera de `static/` con nombre aleatorio y se descargan por `GET /tickets/<id>/evidencias/<id>`, que comprueba los permisos del ticket (la evidencia no se puede pedir desde otro ticket).
+- **Seguimiento cronológico:** una sola línea de tiempo, de la más antigua a la más reciente, con comentarios y sus archivos, evidencias sueltas (las del alta), cambios de estado, asignaciones y periodos fuera de servicio.
+- **Horas:** todo se guarda en UTC (la conexión a PostgreSQL fija `timezone=UTC`, así coinciden las horas de los triggers y de la aplicación) y se muestra en la zona `APP_TIMEZONE` (por defecto `America/Bogota`; opcional en `.env`). En Windows hace falta el paquete `tzdata` (está en `requirements.txt`); sin él se muestra en UTC.
 
 ## Consulta de tickets (HU-06)
 

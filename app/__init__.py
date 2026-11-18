@@ -1,4 +1,5 @@
 import os
+from datetime import timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -6,6 +7,14 @@ from flask import Flask
 from flask_sqlalchemy import SQLAlchemy
 
 db = SQLAlchemy()
+
+
+def _zona(nombre):
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(nombre)
+    except Exception:  # sin base de datos de zonas (Windows sin tzdata): se muestra en UTC
+        return timezone.utc
 
 
 def create_app(config=None):
@@ -28,6 +37,12 @@ def create_app(config=None):
     if not app.config.get("SQLALCHEMY_DATABASE_URI"):
         raise RuntimeError("Configura DATABASE_URL en .env antes de iniciar la aplicación.")
 
+    uri = app.config["SQLALCHEMY_DATABASE_URI"]
+    if str(uri).startswith("postgresql") and "SQLALCHEMY_ENGINE_OPTIONS" not in (config or {}):
+        # Todas las horas se guardan en UTC (triggers del esquema incluidos) y se muestran en
+        # la zona horaria de la empresa; así el seguimiento queda en orden cronológico real.
+        app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"connect_args": {"options": "-c timezone=UTC"}}
+
     db.init_app(app)
 
     from . import models  # noqa: F401
@@ -43,5 +58,15 @@ def create_app(config=None):
 
     from .estados import etiqueta
     app.add_template_filter(etiqueta, "estado_etiqueta")
+
+    zona = _zona(os.getenv("APP_TIMEZONE", "America/Bogota"))
+
+    def fecha(valor, formato="%d/%m/%Y %H:%M"):
+        """Muestra una fecha guardada en UTC en la zona horaria de la empresa."""
+        if valor is None:
+            return "—"
+        return valor.replace(tzinfo=timezone.utc).astimezone(zona).strftime(formato)
+
+    app.add_template_filter(fecha, "fecha")
 
     return app

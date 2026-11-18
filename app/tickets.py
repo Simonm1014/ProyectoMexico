@@ -12,7 +12,7 @@ from werkzeug.utils import secure_filename
 from . import db, estados as est
 from .auth import login_required
 from .paginacion import paginar
-from .models import (Equipo, Prioridad, Rol, Ticket, TicketEvidencia,
+from .models import (Equipo, Prioridad, Rol, Ticket, TicketComentario, TicketEvidencia,
                      TicketParticipante, TicketPeriodoFueraServicio, TipoSolicitud, Usuario)
 
 bp = Blueprint("tickets", __name__, url_prefix="/tickets")
@@ -209,6 +209,48 @@ def lista():
                            prioridades=prioridades_activas(), estados=OPCIONES_ESTADO)
 
 
+# --- Evidencias (HU-05 y HU-09) ------------------------------------------------------
+
+def leer_evidencia(archivo):
+    """Valida un archivo subido. Devuelve (mensaje de error | None, (contenido, nombre, mime) | None).
+
+    Controla extensión, firma del contenido, tamaño (10 MB) y longitud del nombre."""
+    if not archivo or not archivo.filename:
+        return None, None
+    nombre = secure_filename(archivo.filename)
+    extension = Path(nombre).suffix.lower()
+    tipo = TIPOS_EVIDENCIA.get(extension)
+    if not nombre or not tipo:
+        return "La evidencia debe ser una imagen JPG/PNG o un PDF.", None
+    contenido = archivo.stream.read(MAX_EVIDENCIA + 1)
+    mime, firma_valida = tipo
+    if len(nombre) > 255:
+        return "El nombre de la evidencia no puede superar 255 caracteres.", None
+    if len(contenido) > MAX_EVIDENCIA:
+        return "La evidencia no puede superar 10 MB.", None
+    if not contenido:
+        return "El archivo de evidencia está vacío.", None
+    if not firma_valida(contenido):
+        return "El contenido del archivo no coincide con su formato.", None
+    return None, (contenido, nombre, mime)
+
+
+def guardar_evidencia(ticket, usuario, contenido, nombre_original, tipo_mime, comentario=None):
+    """Guarda el archivo fuera de static/ con nombre aleatorio y agrega su registro.
+
+    Devuelve la ruta en disco para poder borrarla si la transacción falla."""
+    nombre_guardado = f"{uuid4().hex}{Path(nombre_original).suffix.lower()}"
+    ruta = Path(current_app.config["TICKET_UPLOAD_FOLDER"]) / nombre_guardado
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_bytes(contenido)
+    db.session.add(TicketEvidencia(
+        ticket=ticket, comentario=comentario, id_usuario=usuario.id_usuario,
+        nombre_archivo=nombre_original, ruta_archivo=nombre_guardado,
+        tipo_mime=tipo_mime, tamano_bytes=len(contenido), fecha_subida=est.ahora(),
+    ))
+    return ruta
+
+
 # --- HU-05: registro de tickets -----------------------------------------------------
 
 @bp.route("/nuevo", methods=["GET", "POST"])
@@ -244,25 +286,10 @@ def nuevo():
         if not responsable or not responsable.estado or responsable.rol.nombre != "Responsable":
             errores.append("Selecciona un responsable activo.")
 
-        evidencia = request.files.get("evidencia")
-        contenido = None
-        nombre_original = None
-        tipo_mime = None
-        if evidencia and evidencia.filename:
-            nombre_original = secure_filename(evidencia.filename)
-            extension = Path(nombre_original).suffix.lower()
-            tipo = TIPOS_EVIDENCIA.get(extension)
-            if not tipo:
-                errores.append("La evidencia debe ser una imagen JPG/PNG o un PDF.")
-            else:
-                contenido = evidencia.stream.read(MAX_EVIDENCIA + 1)
-                tipo_mime, validar_firma = tipo
-                if len(nombre_original) > 255:
-                    errores.append("El nombre de la evidencia no puede superar 255 caracteres.")
-                elif len(contenido) > MAX_EVIDENCIA:
-                    errores.append("La evidencia no puede superar 10 MB.")
-                elif not validar_firma(contenido):
-                    errores.append("El contenido del archivo no coincide con su formato.")
+        error_archivo, archivo = leer_evidencia(request.files.get("evidencia"))
+        if error_archivo:
+            errores.append(error_archivo)
+        contenido, nombre_original, tipo_mime = archivo or (None, None, None)
 
         if errores:
             for mensaje in errores:
@@ -287,18 +314,8 @@ def nuevo():
         est.cambiar_estado(ticket, "Asignado", usuario, "Responsable asignado al registrar")
         ruta_evidencia = None
         if contenido is not None:
-            nombre_guardado = f"{uuid4().hex}{Path(nombre_original).suffix.lower()}"
-            ruta_evidencia = Path(current_app.config["TICKET_UPLOAD_FOLDER"]) / nombre_guardado
-            ruta_evidencia.parent.mkdir(parents=True, exist_ok=True)
-            ruta_evidencia.write_bytes(contenido)
-            db.session.add(TicketEvidencia(
-                ticket=ticket,
-                id_usuario=usuario.id_usuario,
-                nombre_archivo=nombre_original,
-                ruta_archivo=nombre_guardado,
-                tipo_mime=tipo_mime,
-                tamano_bytes=len(contenido),
-            ))
+            ruta_evidencia = guardar_evidencia(ticket, usuario, contenido,
+                                               nombre_original, tipo_mime)
         try:
             db.session.commit()
         except SQLAlchemyError:
@@ -333,7 +350,82 @@ def detalle(id_ticket):
         transiciones=[(e, est.etiqueta(e)) for e in est.transiciones_disponibles(ticket)],
         tiempos=est.calcular_tiempos(ticket.historial, ticket.periodos_fuera_servicio,
                                      ticket.estado),
-        periodo_abierto=periodo_abierto, usuario=usuario)
+        periodo_abierto=periodo_abierto, usuario=usuario, seguimiento=seguimiento(ticket))
+
+
+# --- HU-09: comentarios, evidencias y seguimiento -----------------------------------
+
+MAX_COMENTARIO = 2000
+
+
+def seguimiento(ticket):
+    """Línea de tiempo cronológica (de la más antigua a la más reciente) del ticket:
+    comentarios con sus archivos, evidencias sueltas, estados, asignaciones y fuera de servicio."""
+    eventos = []
+    for c in ticket.comentarios:
+        eventos.append({"fecha": c.fecha_creacion, "orden": 0, "tipo": "Comentario",
+                        "usuario": c.usuario, "detalle": c.comentario,
+                        "evidencias": c.evidencias})
+    for e in ticket.evidencias:
+        if e.id_comentario is None:
+            eventos.append({"fecha": e.fecha_subida, "orden": 1, "tipo": "Evidencia",
+                            "usuario": e.usuario, "detalle": None, "evidencias": [e]})
+    for h in ticket.historial:
+        texto = f"{est.etiqueta(h.estado_anterior) if h.estado_anterior else '—'} → {est.etiqueta(h.estado_nuevo)}"
+        eventos.append({"fecha": h.fecha_cambio, "orden": 2, "tipo": "Estado",
+                        "usuario": h.usuario, "detalle": texto + (f" · {h.motivo}" if h.motivo else ""),
+                        "evidencias": []})
+    for a in ticket.asignaciones:
+        nuevo = f"{a.responsable_nuevo.nombre} {a.responsable_nuevo.apellido}"
+        eventos.append({"fecha": a.fecha_creacion, "orden": 3, "tipo": "Asignación",
+                        "usuario": a.realizado_por,
+                        "detalle": f"Responsable: {nuevo}" + (f" · {a.motivo}" if a.motivo else ""),
+                        "evidencias": []})
+    for p in ticket.periodos_fuera_servicio:
+        eventos.append({"fecha": p.fecha_inicio, "orden": 4, "tipo": "Fuera de servicio",
+                        "usuario": p.usuario, "detalle": f"Inicio · {p.motivo}", "evidencias": []})
+        if p.fecha_fin:
+            eventos.append({"fecha": p.fecha_fin, "orden": 5, "tipo": "Fuera de servicio",
+                            "usuario": None, "detalle": "Equipo de nuevo en servicio",
+                            "evidencias": []})
+    return sorted(eventos, key=lambda e: (e["fecha"], e["orden"]))
+
+
+@bp.route("/<int:id_ticket>/comentarios", methods=["POST"])
+@login_required
+def agregar_comentario(id_ticket):
+    # Solicitante, responsable o administrador; un ticket ajeno responde 404.
+    ticket = ticket_autorizado(id_ticket, ("Solicitante", "Responsable"))
+    usuario = usuario_actual()
+    texto = request.form.get("comentario", "").strip()
+    error = None
+    if not texto:
+        error = "Escribe el comentario antes de guardarlo."
+    elif len(texto) > MAX_COMENTARIO:
+        error = f"El comentario no puede superar {MAX_COMENTARIO} caracteres."
+    error_archivo, archivo = leer_evidencia(request.files.get("evidencia"))
+    error = error or error_archivo
+    if error:
+        flash(error)
+        return redirect(url_for("tickets.detalle", id_ticket=id_ticket) + "#seguimiento")
+
+    comentario = TicketComentario(ticket=ticket, id_usuario=usuario.id_usuario,
+                                  comentario=texto, fecha_creacion=est.ahora())
+    db.session.add(comentario)
+    db.session.flush()
+    ruta = None
+    if archivo:
+        ruta = guardar_evidencia(ticket, usuario, *archivo, comentario=comentario)
+    try:
+        db.session.commit()
+    except SQLAlchemyError as error_bd:
+        db.session.rollback()
+        if ruta:
+            os.remove(ruta)
+        flash(est.mensaje_bd(error_bd))
+        return redirect(url_for("tickets.detalle", id_ticket=id_ticket) + "#seguimiento")
+    flash("Comentario registrado.")
+    return redirect(url_for("tickets.detalle", id_ticket=id_ticket) + "#seguimiento")
 
 
 # --- HU-07: clasificación y asignación ---------------------------------------------

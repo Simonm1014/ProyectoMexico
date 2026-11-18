@@ -8,7 +8,7 @@
   <div>
     <a class="back-link" href="{{ url_for('tickets.lista') }}">← Volver a tickets</a>
     <h1>{{ codigo(ticket) }}</h1>
-    <p>Registrado el {{ ticket.fecha_creacion.strftime('%d/%m/%Y a las %H:%M') }} por {{ solicitantes(ticket) }}</p>
+    <p>Registrado el {{ ticket.fecha_creacion|fecha('%d/%m/%Y a las %H:%M') }} por {{ solicitantes(ticket) }}</p>
   </div>
   <div class="detail-actions"><span class="badge state large">{{ ticket.estado|estado_etiqueta }}</span></div>
 </div>
@@ -38,6 +38,35 @@
         <li><span>▧ {{ evidencia.nombre_archivo }} <small class="muted-text">· {{ (evidencia.tamano_bytes / 1024)|round|int }} KB</small></span><a href="{{ url_for('tickets.descargar_evidencia', id_ticket=ticket.id_ticket, id_evidencia=evidencia.id_evidencia) }}">Ver archivo ↗</a></li>
         {% endfor %}
       </ul>
+      {% endif %}
+    </section>
+
+    <section class="panel detail-panel" id="seguimiento">
+      <div class="panel-heading"><div><h2>Seguimiento</h2><p>Comentarios, evidencias y cambios del ticket en orden cronológico</p></div></div>
+      <form method="post" enctype="multipart/form-data" action="{{ url_for('tickets.agregar_comentario', id_ticket=ticket.id_ticket) }}" style="margin-top:16px">
+        <div class="form-grid">
+          <label class="span-2"><span class="field-label">Nuevo comentario <b>*</b></span>
+            <textarea name="comentario" maxlength="2000" rows="3" required placeholder="Diagnóstico, acuerdo o actividad realizada"></textarea></label>
+          <label class="span-2"><span class="field-label">Evidencia (opcional)</span>
+            <input type="file" name="evidencia" accept=".jpg,.jpeg,.png,.pdf">
+            <small class="hint">JPG, PNG o PDF, máximo 10 MB. Autor y fecha se registran automáticamente y no se pueden modificar.</small></label>
+        </div>
+        <div class="form-actions" style="margin-top:16px"><button class="button primary" type="submit">Agregar comentario</button></div>
+      </form>
+      {% if seguimiento %}
+      <ol class="timeline">
+        {% for e in seguimiento %}
+        <li><span class="timeline-dot"></span><div>
+          <div class="timeline-meta"><strong>{{ e.tipo }}{% if e.usuario %} · {{ e.usuario.nombre }} {{ e.usuario.apellido }}{% endif %}</strong><time>{{ e.fecha|fecha }}</time></div>
+          {% if e.detalle %}{% if e.tipo == 'Comentario' %}<blockquote style="white-space:pre-wrap">{{ e.detalle }}</blockquote>{% else %}<p>{{ e.detalle }}</p>{% endif %}{% endif %}
+          {% for ev in e.evidencias %}
+          <p>▧ <a href="{{ url_for('tickets.descargar_evidencia', id_ticket=ticket.id_ticket, id_evidencia=ev.id_evidencia) }}">{{ ev.nombre_archivo }}</a> <small class="muted-text">· {{ (ev.tamano_bytes / 1024)|round|int }} KB</small></p>
+          {% endfor %}
+        </div></li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      <p class="muted-text" style="margin-top:14px">Todavía no hay actividad registrada.</p>
       {% endif %}
     </section>
 
@@ -101,7 +130,7 @@
     <section class="panel detail-panel">
       <div class="panel-heading"><div><h2>Equipo fuera de servicio</h2><p>Registra el tiempo en que el equipo no estuvo disponible por este ticket.</p></div></div>
       {% if periodo_abierto %}
-      <p style="margin-top:14px">Abierto desde {{ periodo_abierto.fecha_inicio.strftime('%d/%m/%Y %H:%M') }}. Motivo: {{ periodo_abierto.motivo }}</p>
+      <p style="margin-top:14px">Abierto desde {{ periodo_abierto.fecha_inicio|fecha('%d/%m/%Y %H:%M') }}. Motivo: {{ periodo_abierto.motivo }}</p>
       <form method="post" action="{{ url_for('tickets.finalizar_fuera_servicio', id_ticket=ticket.id_ticket) }}" style="margin-top:12px">
         <button class="button secondary" type="submit">Finalizar periodo</button>
       </form>
@@ -125,7 +154,7 @@
       <ol class="timeline">
         {% for h in ticket.historial %}
         <li><span class="timeline-dot"></span><div>
-          <div class="timeline-meta"><strong>{{ h.estado_anterior|estado_etiqueta if h.estado_anterior else '—' }} → {{ h.estado_nuevo|estado_etiqueta }}</strong><time>{{ h.fecha_cambio.strftime('%d/%m/%Y %H:%M') }}</time></div>
+          <div class="timeline-meta"><strong>{{ h.estado_anterior|estado_etiqueta if h.estado_anterior else '—' }} → {{ h.estado_nuevo|estado_etiqueta }}</strong><time>{{ h.fecha_cambio|fecha('%d/%m/%Y %H:%M') }}</time></div>
           <p>{% if h.usuario %}por {{ h.usuario.nombre }} {{ h.usuario.apellido }}{% else %}Sistema / línea base{% endif %}{% if h.ticket_relacionado %} · continúa en {{ codigo(h.ticket_relacionado) }}{% endif %}</p>
           {% if h.motivo %}<blockquote>Motivo: {{ h.motivo }}</blockquote>{% endif %}
         </div></li>
@@ -142,7 +171,7 @@
       <ol class="timeline">
         {% for p in ticket.periodos_fuera_servicio %}
         <li><span class="timeline-dot"></span><div>
-          <div class="timeline-meta"><strong>{{ p.fecha_inicio.strftime('%d/%m/%Y %H:%M') }} → {{ p.fecha_fin.strftime('%d/%m/%Y %H:%M') if p.fecha_fin else 'En curso' }}</strong><time>{{ p.usuario.nombre }} {{ p.usuario.apellido }}</time></div>
+          <div class="timeline-meta"><strong>{{ p.fecha_inicio|fecha('%d/%m/%Y %H:%M') }} → {{ p.fecha_fin|fecha('%d/%m/%Y %H:%M') if p.fecha_fin else 'En curso' }}</strong><time>{{ p.usuario.nombre }} {{ p.usuario.apellido }}</time></div>
           <blockquote>Motivo: {{ p.motivo }}</blockquote>
         </div></li>
         {% endfor %}
@@ -156,7 +185,7 @@
       <ol class="timeline">
         {% for asignacion in ticket.asignaciones %}
         <li><span class="timeline-dot"></span><div>
-          <div class="timeline-meta"><strong>{{ asignacion.responsable_nuevo.nombre }} {{ asignacion.responsable_nuevo.apellido }}</strong><time>{{ asignacion.fecha_creacion.strftime('%d/%m/%Y %H:%M') }}</time></div>
+          <div class="timeline-meta"><strong>{{ asignacion.responsable_nuevo.nombre }} {{ asignacion.responsable_nuevo.apellido }}</strong><time>{{ asignacion.fecha_creacion|fecha('%d/%m/%Y %H:%M') }}</time></div>
           <p>{% if asignacion.responsable_anterior %}Reasignado desde {{ asignacion.responsable_anterior.nombre }} {{ asignacion.responsable_anterior.apellido }}{% else %}Primera asignación{% endif %} {% if asignacion.realizado_por %}· por {{ asignacion.realizado_por.nombre }} {{ asignacion.realizado_por.apellido }}{% endif %}</p>
           {% if asignacion.motivo %}<blockquote>Motivo: {{ asignacion.motivo }}</blockquote>{% endif %}
         </div></li>
@@ -179,7 +208,7 @@
         <div><dt>Detectado por</dt><dd>{% if ticket.detectado_por %}{{ ticket.detectado_por.nombre }} {{ ticket.detectado_por.apellido }}{% else %}—{% endif %}</dd></div>
         <div><dt>Responsable</dt><dd>{% if responsable_actual %}{{ responsable_actual.nombre }} {{ responsable_actual.apellido }}{% else %}Pendiente de asignación{% endif %}</dd></div>
         <div><dt>Área</dt><dd>{{ ticket.equipo.area.nombre if ticket.equipo else '—' }}</dd></div>
-        <div><dt>Fecha de registro</dt><dd>{{ ticket.fecha_creacion.strftime('%d/%m/%Y %H:%M') }}</dd></div>
+        <div><dt>Fecha de registro</dt><dd>{{ ticket.fecha_creacion|fecha('%d/%m/%Y %H:%M') }}</dd></div>
       </dl>
     </section>
     <section class="panel detail-panel">

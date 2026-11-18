@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import text
+from sqlalchemy import event, text
 from werkzeug.security import generate_password_hash, check_password_hash
 from . import db
 
@@ -176,6 +176,9 @@ class Ticket(db.Model):
                                 foreign_keys="TicketHistorialEstado.id_ticket",
                                 order_by="TicketHistorialEstado.fecha_cambio, "
                                          "TicketHistorialEstado.id_historial")
+    comentarios = db.relationship("TicketComentario", back_populates="ticket",
+                                  order_by="TicketComentario.fecha_creacion, "
+                                           "TicketComentario.id_comentario")
     periodos_fuera_servicio = db.relationship(
         "TicketPeriodoFueraServicio", back_populates="ticket",
         order_by="TicketPeriodoFueraServicio.fecha_inicio")
@@ -189,6 +192,9 @@ class TicketEvidencia(db.Model):
     id_evidencia = db.Column(db.Integer, primary_key=True)
     id_ticket = db.Column(db.Integer, db.ForeignKey("tickets.id_ticket"), nullable=False)
     id_usuario = db.Column(db.Integer, db.ForeignKey("usuarios.id_usuario"), nullable=False)
+    # HU-09: comentario al que se adjuntó el archivo (opcional).
+    id_comentario = db.Column(db.BigInteger().with_variant(db.Integer, "sqlite"),
+                              db.ForeignKey("ticket_comentarios.id_comentario"))
     nombre_archivo = db.Column(db.String(255), nullable=False)
     ruta_archivo = db.Column(db.String(500), nullable=False)
     tipo_mime = db.Column(db.String(100))
@@ -197,6 +203,7 @@ class TicketEvidencia(db.Model):
 
     ticket = db.relationship("Ticket", back_populates="evidencias")
     usuario = db.relationship("Usuario")
+    comentario = db.relationship("TicketComentario", back_populates="evidencias")
 
 
 class TicketParticipante(db.Model):
@@ -264,3 +271,36 @@ class TicketPeriodoFueraServicio(db.Model):
 
     ticket = db.relationship("Ticket", back_populates="periodos_fuera_servicio")
     usuario = db.relationship("Usuario")
+
+
+class TicketComentario(db.Model):
+    """Comentario del seguimiento (HU-09). Ticket, autor y fecha no se pueden modificar y
+    el comentario no se borra: el trigger `trg_proteger_comentario` lo exige en PostgreSQL y
+    los eventos de abajo hacen lo mismo en cualquier motor."""
+    __tablename__ = "ticket_comentarios"
+
+    id_comentario = db.Column(db.BigInteger().with_variant(db.Integer, "sqlite"),
+                              primary_key=True)
+    id_ticket = db.Column(db.Integer, db.ForeignKey("tickets.id_ticket"), nullable=False)
+    id_usuario = db.Column(db.Integer, db.ForeignKey("usuarios.id_usuario"), nullable=False)
+    comentario = db.Column(db.Text, nullable=False)
+    fecha_creacion = db.Column(db.DateTime, nullable=False, default=_ahora)
+
+    ticket = db.relationship("Ticket", back_populates="comentarios")
+    usuario = db.relationship("Usuario")
+    evidencias = db.relationship("TicketEvidencia", back_populates="comentario")
+
+
+@event.listens_for(TicketComentario, "before_delete")
+def _bloquear_borrado_comentario(mapper, connection, target):
+    raise ValueError("Los comentarios no pueden eliminarse")
+
+
+@event.listens_for(TicketComentario, "before_update")
+def _proteger_comentario(mapper, connection, target):
+    estado = db.inspect(target)
+    for campo, mensaje in (("id_ticket", "No se puede cambiar el ticket del comentario"),
+                           ("id_usuario", "No se puede modificar el autor del comentario"),
+                           ("fecha_creacion", "No se puede modificar la fecha del comentario")):
+        if estado.attrs[campo].history.has_changes():
+            raise ValueError(mensaje)

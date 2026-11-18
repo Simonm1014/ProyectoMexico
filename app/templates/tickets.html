@@ -71,7 +71,7 @@
           <td>{{ responsables(t) }}</td>
           <td>{{ prioridad_badge(t.prioridad) }}</td>
           <td>{{ estado_badge(t.estado) }}</td>
-          <td>{{ t.fecha_creacion.strftime('%d/%m/%Y') }}</td>
+          <td>{{ t.fecha_creacion|fecha('%d/%m/%Y') }}</td>
         </tr>
       {% else %}
         <tr><td colspan="7"><div class="empty-state"><span class="empty-icon">▤</span>

@@ -26,7 +26,7 @@
     <tbody>
     {% for t in recientes %}
       <tr>
-        <td><a class="folio" href="{{ url_for('tickets.detalle', id_ticket=t.id_ticket) }}">{{ codigo(t) }}</a><a class="table-title" href="{{ url_for('tickets.detalle', id_ticket=t.id_ticket) }}">{{ t.titulo }}</a><small class="subline">Creado el {{ t.fecha_creacion.strftime('%d/%m/%Y') }}</small></td>
+        <td><a class="folio" href="{{ url_for('tickets.detalle', id_ticket=t.id_ticket) }}">{{ codigo(t) }}</a><a class="table-title" href="{{ url_for('tickets.detalle', id_ticket=t.id_ticket) }}">{{ t.titulo }}</a><small class="subline">Creado el {{ t.fecha_creacion|fecha('%d/%m/%Y') }}</small></td>
         <td>{{ estado_badge(t.estado) }}</td>
         <td>{{ responsables(t) }}</td>
         <td><a class="icon-link" aria-label="Ver detalle de {{ codigo(t) }}" href="{{ url_for('tickets.detalle', id_ticket=t.id_ticket) }}">→</a></td>
