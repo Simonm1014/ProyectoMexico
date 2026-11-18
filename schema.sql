@@ -212,7 +212,9 @@ INSERT INTO permisos (nombre, descripcion) VALUES
     ('gestionar_roles', 'Consultar y administrar permisos de roles'),
     ('crear_tickets', 'Crear nuevos tickets'),
     ('ver_tickets', 'Consultar tickets propios o asignados'),
-    ('gestionar_tickets', 'Actualizar tickets asignados')
+    ('gestionar_tickets', 'Actualizar tickets asignados'),
+    ('consultar_equipos', 'Consultar equipos activos del inventario'),
+    ('gestionar_catalogos', 'Administrar catalogos y equipos (HU-04)')
 ON CONFLICT (nombre) DO NOTHING;
 
 INSERT INTO rol_permisos (id_rol, id_permiso)
@@ -223,13 +225,13 @@ ON CONFLICT DO NOTHING;
 
 INSERT INTO rol_permisos (id_rol, id_permiso)
 SELECT r.id_rol, p.id_permiso
-FROM roles r JOIN permisos p ON p.nombre IN ('crear_tickets', 'ver_tickets')
+FROM roles r JOIN permisos p ON p.nombre IN ('crear_tickets', 'ver_tickets', 'consultar_equipos')
 WHERE r.nombre = 'Solicitante'
 ON CONFLICT DO NOTHING;
 
 INSERT INTO rol_permisos (id_rol, id_permiso)
 SELECT r.id_rol, p.id_permiso
-FROM roles r JOIN permisos p ON p.nombre IN ('ver_tickets', 'gestionar_tickets')
+FROM roles r JOIN permisos p ON p.nombre IN ('ver_tickets', 'gestionar_tickets', 'consultar_equipos')
 WHERE r.nombre = 'Responsable'
 ON CONFLICT DO NOTHING;
 

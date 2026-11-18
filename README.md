@@ -1,6 +1,18 @@
-# HU-01 a HU-07 — Aplicación integrada
+# HU-01 a HU-07 — Aplicación integrada (incluye HU-04)
 
 Integra autenticación (HU-01), autorización por rol y participación en tickets (HU-02), administración de usuarios y roles (HU-03), y registro de tickets de mantenimiento (HU-05).
+
+## Interfaz y navegación
+
+La interfaz usa los mockups del equipo (`app/static/css/mockups.css` y `app/templates/base.html`): barra lateral con **Mi espacio**, **Tickets**, **Equipos** y, solo para administradores, **Catálogos**. El login conserva su propio estilo (`styles.css`).
+
+## Equipos y catálogos (HU-04)
+
+- **Equipos** (`GET /equipos`): cualquier usuario con el permiso `consultar_equipos` busca por nombre, código, serie, marca o ubicación y filtra por área y categoría. Quien no administra solo ve equipos activos; el administrador también filtra por estado. El detalle está en `GET /equipos/<id>`.
+- **Catálogos** (`GET /catalogos`, solo permiso `gestionar_catalogos`): áreas, categorías, tipos de solicitud y prioridades, con búsqueda, filtro por estado, paginación y conteo de uso. Los valores se **desactivan, no se borran**; un área o categoría con equipos activos no se puede desactivar.
+- Registro y edición de equipos: `GET /equipos/nuevo`, `GET /equipos/<id>/editar` (administrador). Un equipo inactivo no aparece al crear tickets.
+- Las rutas JSON del Sprint 2 siguen disponibles enviando `Accept: application/json` (por ejemplo `GET /equipos`, `GET /catalogos/areas`).
+- El mockup incluía una pestaña «Estados»; no existe porque el estado del ticket es una lista fija en el código (Abierto, En progreso, Resuelto, Cerrado).
 
 ## Registro de tickets (HU-05)
 
@@ -26,7 +38,7 @@ Una asignación inicial y cada reasignación quedan registradas en `ticket_asign
 - **Sin resultados:** se muestra "No se encontraron tickets con los filtros aplicados" con enlace para limpiar los filtros; si el usuario no tiene tickets, se indica que no hay tickets visibles.
 - **Detalle:** `GET /tickets/<id>` muestra folio, equipo y área, solicitante, responsable, prioridad, estado y evidencias, con los mismos datos del listado. Un ticket ajeno responde 404.
 
-Pruebas: `tests/test_hu06.py` (consulta autorizada y no autorizada, folio, filtros, combinación, sin resultados y detalle).
+Pruebas: `tests/test_hu06.py` (consulta autorizada y no autorizada, folio, filtros, combinación, sin resultados y detalle) y `tests/test_hu04.py` (equipos y catálogos). Los listados se paginan de 15 en 15.
 
 ## Permisos
 

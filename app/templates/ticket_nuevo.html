@@ -1,48 +1,51 @@
 {% extends "base.html" %}
-{% block title %}Nueva solicitud{% endblock %}
-{% block crumb %}Nueva solicitud{% endblock %}
+{% block title %}Registrar solicitud{% endblock %}
+{% block crumb %}<a href="{{ url_for('tickets.lista') }}">Tickets</a> › Registrar solicitud{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="eyebrow">MESA DE SERVICIO</div>
+<div class="page-heading">
   <div>
-    <a class="back-link" href="{{ url_for('tickets.lista') }}">← Volver a tickets</a>
-    <h1>Nueva solicitud</h1>
-    <p>Registra la situación, el equipo afectado y la prioridad.</p>
+    <h1>Registrar solicitud</h1>
+    <p>Describe la falla o necesidad para que el equipo de mantenimiento pueda atenderla.</p>
   </div>
+  <a href="{{ url_for('tickets.lista') }}" class="button secondary">Cancelar</a>
 </div>
 
-<form class="form-card" method="post" enctype="multipart/form-data">
-  <p class="meta">Solicitante: <strong>{{ usuario.nombre }} {{ usuario.apellido }}</strong></p>
-  <label class="field"><span>Equipo *</span>
-    <select id="equipo_id" name="equipo_id" required>
-      <option value="">Selecciona un equipo activo</option>
-      {% for e in equipos %}<option value="{{ e.id_equipo }}">{{ e.codigo }} · {{ e.nombre }} — {{ e.area.nombre }}</option>{% endfor %}
-    </select>
-    {% if not equipos %}<small>No hay equipos activos disponibles. Contacta a administración.</small>{% endif %}
-  </label>
-  <label class="field"><span>Título *</span><input id="titulo" name="titulo" maxlength="150" required autofocus></label>
-  <label class="field"><span>Situación reportada *</span><textarea id="descripcion" name="descripcion" maxlength="5000" required placeholder="Describe qué sucede y desde cuándo…"></textarea></label>
-  <label class="field"><span>¿Quién detectó el problema? *</span>
-    <select id="detectado_por_id" name="detectado_por_id" required>
-      <option value="">Selecciona</option>
-      {% for p in personas %}<option value="{{ p.id_usuario }}" {% if p.id_usuario == usuario.id_usuario %}selected{% endif %}>{{ p.nombre }} {{ p.apellido }}</option>{% endfor %}
-    </select>
-  </label>
-  <label class="field"><span>Prioridad *</span>
-    <select id="prioridad_id" name="prioridad_id" required>
-      <option value="">Selecciona</option>
-      {% for p in prioridades %}<option value="{{ p.id_prioridad }}">{{ p.nombre }}</option>{% endfor %}
-    </select>
-  </label>
-  <label class="field"><span>Responsable *</span>
-    <select id="responsable_id" name="responsable_id" required>
-      <option value="">Selecciona</option>
-      {% for r in responsables %}<option value="{{ r.id_usuario }}">{{ r.nombre }} {{ r.apellido }}</option>{% endfor %}
-    </select>
-  </label>
-  <label class="field"><span>Evidencia (opcional, JPG, PNG o PDF; máximo 10 MB)</span><input id="evidencia" name="evidencia" type="file" accept=".jpg,.jpeg,.png,.pdf"></label>
-  <div class="actions">
-    <button class="primary" type="submit">Crear ticket</button>
-    <a class="secondary" href="{{ url_for('tickets.lista') }}">Cancelar</a>
-  </div>
+<form class="form-layout" method="post" enctype="multipart/form-data" novalidate>
+  <section class="panel form-panel">
+    <div class="section-title"><span class="step">1</span><div><h2>Información de la solicitud</h2><p>Solicitante: <strong>{{ usuario.nombre }} {{ usuario.apellido }}</strong> (tomado de tu sesión)</p></div></div>
+    <div class="form-grid">
+      <label class="span-2"><span class="field-label">Equipo afectado <b>*</b></span>
+        <select id="equipo_id" name="equipo_id" required>
+          <option value="">Selecciona un equipo activo</option>
+          {% for e in equipos %}<option value="{{ e.id_equipo }}">{{ e.codigo }} · {{ e.nombre }} — {{ e.area.nombre }}</option>{% endfor %}
+        </select>
+        <small class="hint">{% if equipos %}Solo se muestran equipos activos.{% else %}No hay equipos activos disponibles. Contacta a administración.{% endif %}</small>
+      </label>
+      <label class="span-2"><span class="field-label">Asunto <b>*</b></span><input id="titulo" name="titulo" maxlength="150" required autofocus placeholder="Ej. Vibración inusual en motor de extracción"></label>
+      <label class="span-2"><span class="field-label">Descripción de la situación <b>*</b></span><textarea id="descripcion" name="descripcion" maxlength="5000" rows="5" required placeholder="Indica qué ocurrió, desde cuándo y cualquier detalle útil."></textarea><small class="hint">No incluyas contraseñas ni información personal innecesaria.</small></label>
+      <label><span class="field-label">Prioridad <b>*</b></span>
+        <select id="prioridad_id" name="prioridad_id" required>
+          <option value="">Selecciona prioridad</option>
+          {% for p in prioridades %}<option value="{{ p.id_prioridad }}">{{ p.nombre }}</option>{% endfor %}
+        </select></label>
+      <label><span class="field-label">¿Quién detectó el problema? <b>*</b></span>
+        <select id="detectado_por_id" name="detectado_por_id" required>
+          <option value="">Selecciona</option>
+          {% for p in personas %}<option value="{{ p.id_usuario }}" {% if p.id_usuario == usuario.id_usuario %}selected{% endif %}>{{ p.nombre }} {{ p.apellido }}</option>{% endfor %}
+        </select></label>
+      <label class="span-2"><span class="field-label">Responsable <b>*</b></span>
+        <select id="responsable_id" name="responsable_id" required>
+          <option value="">Selecciona</option>
+          {% for r in responsables %}<option value="{{ r.id_usuario }}">{{ r.nombre }} {{ r.apellido }}</option>{% endfor %}
+        </select></label>
+    </div>
+  </section>
+  <section class="panel form-panel">
+    <div class="section-title"><span class="step">2</span><div><h2>Evidencia</h2><p>Adjunta una imagen o documento que ayude a entender el problema (opcional).</p></div></div>
+    <label class="upload-box"><input id="evidencia" type="file" name="evidencia" accept=".jpg,.jpeg,.png,.pdf"><span class="upload-icon">↑</span><strong>Selecciona un archivo para adjuntar</strong><small>JPG, PNG o PDF · máximo 10 MB</small></label>
+    <p class="hint">La aplicación valida el tipo, el contenido y el tamaño antes de guardar. El archivo queda disponible solo para personas autorizadas.</p>
+  </section>
+  <div class="form-actions"><span><b>*</b> Campo obligatorio</span><a href="{{ url_for('tickets.lista') }}" class="button secondary">Cancelar</a><button type="submit" class="button primary">Crear ticket</button></div>
 </form>
 {% endblock %}

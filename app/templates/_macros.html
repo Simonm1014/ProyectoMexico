@@ -1,5 +1,9 @@
 {% macro estado_badge(estado) -%}
-<span class="status {{ {'Abierto': 'pending', 'Resuelto': 'done', 'Cerrado': 'done'}.get(estado, '') }}">{{ estado }}</span>
+<span class="badge state">{{ estado }}</span>
+{%- endmacro %}
+
+{% macro prioridad_badge(prioridad) -%}
+{%- if prioridad -%}<span class="priority {{ prioridad.nombre|lower }}">{{ prioridad.nombre }}</span>{%- else -%}—{%- endif -%}
 {%- endmacro %}
 
 {% macro codigo(ticket) -%}{{ ticket.folio or 'TCK-' ~ '%06d'|format(ticket.id_ticket) }}{%- endmacro %}
@@ -14,4 +18,8 @@
 {%- for p in ticket.participantes if p.tipo_participacion == 'Solicitante' -%}
 {{ p.usuario.nombre }} {{ p.usuario.apellido }}{% if not loop.last %}, {% endif %}
 {%- else -%}{{ ticket.creador.nombre }} {{ ticket.creador.apellido }}{%- endfor -%}
+{%- endmacro %}
+
+{% macro pie_paginacion(p, etiqueta) -%}
+<div class="table-footer"><span>{{ p.total }} {{ etiqueta }}</span><div class="pagination"><a class="button secondary small" href="{{ p.prev_url }}" aria-label="Página anterior">‹</a><span>Página {{ p.page }} de {{ p.pages }}</span><a class="button secondary small" href="{{ p.next_url }}" aria-label="Página siguiente">›</a></div></div>
 {%- endmacro %}

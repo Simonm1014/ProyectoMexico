@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% set titulo = 'Editar equipo' if equipo else 'Registrar equipo' %}
+{% block title %}{{ titulo }}{% endblock %}
+{% block crumb %}<a href="{{ url_for('catalogos.buscar_equipos') }}">Equipos</a> › {{ titulo }}{% endblock %}
+{% block content %}
+{% macro error(campo) %}{% if errores.get(campo) %}<small class="hint" style="color:var(--red)">{{ errores[campo] }}</small>{% endif %}{% endmacro %}
+<div class="eyebrow">INVENTARIO</div>
+<div class="page-heading"><div><h1>{{ titulo }}</h1><p>Los equipos activos se ofrecen al crear tickets.</p></div><a class="button secondary" href="{{ url_for('catalogos.buscar_equipos') if not equipo else url_for('catalogos.ver_equipo', id_equipo=equipo.id_equipo) }}">Cancelar</a></div>
+{% if errores %}<div class="form-alert" role="alert"><strong>Revisa la información</strong><ul>{% for campo, msg in errores.items() %}<li>{{ msg }}</li>{% endfor %}</ul></div>{% endif %}
+<form class="form-layout" method="post" action="{{ url_for('catalogos.actualizar_equipo', id_equipo=equipo.id_equipo) if equipo else url_for('catalogos.crear_equipo') }}">
+  <section class="panel form-panel"><div class="form-grid">
+    <label><span class="field-label">Código <b>*</b></span><input name="codigo" maxlength="50" required value="{{ form.codigo or '' }}">{{ error('codigo') }}</label>
+    <label><span class="field-label">Nombre <b>*</b></span><input name="nombre" maxlength="150" required value="{{ form.nombre or '' }}">{{ error('nombre') }}</label>
+    <label><span class="field-label">Área <b>*</b></span><select name="id_area" required><option value="">Selecciona</option>{% for a in areas %}<option value="{{ a.id_area }}" {{ 'selected' if form.id_area|string == a.id_area|string else '' }}>{{ a.nombre }}</option>{% endfor %}</select>{{ error('id_area') }}</label>
+    <label><span class="field-label">Categoría <b>*</b></span><select name="id_categoria" required><option value="">Selecciona</option>{% for c in categorias %}<option value="{{ c.id_categoria }}" {{ 'selected' if form.id_categoria|string == c.id_categoria|string else '' }}>{{ c.nombre }}</option>{% endfor %}</select>{{ error('id_categoria') }}</label>
+    <label><span class="field-label">Marca</span><input name="marca" maxlength="100" value="{{ form.marca or '' }}"></label>
+    <label><span class="field-label">Modelo</span><input name="modelo" maxlength="100" value="{{ form.modelo or '' }}"></label>
+    <label><span class="field-label">Número de serie</span><input name="numero_serie" maxlength="100" value="{{ form.numero_serie or '' }}"></label>
+    <label><span class="field-label">Ubicación</span><input name="ubicacion" maxlength="150" value="{{ form.ubicacion or '' }}"></label>
+    <label class="span-2"><span class="field-label">Descripción</span><textarea name="descripcion" rows="3">{{ form.descripcion or '' }}</textarea></label>
+    <label><span class="field-label">¿Requiere mantenimiento preventivo?</span><select name="requiere_preventivo"><option value="false" {{ 'selected' if form.requiere_preventivo|string|lower != 'true' else '' }}>No</option><option value="true" {{ 'selected' if form.requiere_preventivo|string|lower == 'true' else '' }}>Sí</option></select>{{ error('requiere_preventivo') }}</label>
+    <label><span class="field-label">Cada cuánto</span><div style="display:flex;gap:8px"><input type="number" min="1" name="periodicidad_valor" value="{{ form.periodicidad_valor or '' }}" placeholder="Número"><select name="periodicidad_unidad"><option value="">Unidad</option>{% for u in unidades %}<option value="{{ u }}" {{ 'selected' if form.periodicidad_unidad == u else '' }}>{{ u }}</option>{% endfor %}</select></div>{{ error('periodicidad_valor') }}{{ error('periodicidad_unidad') }}</label>
+  </div></section>
+  <div class="form-actions"><span><b>*</b> Campo obligatorio</span><button class="button primary" type="submit">{{ 'Guardar cambios' if equipo else 'Registrar equipo' }}</button></div>
+</form>
+{% endblock %}

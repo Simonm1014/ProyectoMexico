@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ equipo.codigo }}{% endblock %}
+{% block crumb %}<a href="{{ url_for('catalogos.buscar_equipos') }}">Equipos</a> › {{ equipo.codigo }}{% endblock %}
+{% block content %}
+<div class="eyebrow">INVENTARIO</div>
+<div class="page-heading detail-heading">
+  <div><a class="back-link" href="{{ url_for('catalogos.buscar_equipos') }}">← Volver a equipos</a><h1>{{ equipo.nombre }}</h1><p>{{ equipo.codigo }} · {{ equipo.area.nombre }} · {{ equipo.categoria.nombre }}</p></div>
+  <div class="detail-actions"><span class="badge {{ 'success' if equipo.estado else 'muted' }} large"><i></i>{{ 'Activo' if equipo.estado else 'Inactivo' }}</span>{% if puede_admin %}<a class="button primary" href="{{ url_for('catalogos.equipo_editar', id_equipo=equipo.id_equipo) }}">Editar equipo</a>{% endif %}</div>
+</div>
+<div class="detail-layout">
+  <section class="panel detail-panel">
+    <h2>Información del equipo</h2>
+    <dl class="info-list wide">
+      <div><dt>Código</dt><dd>{{ equipo.codigo }}</dd></div>
+      <div><dt>Marca y modelo</dt><dd>{{ equipo.marca or '—' }} {{ equipo.modelo or '' }}</dd></div>
+      <div><dt>Número de serie</dt><dd>{{ equipo.numero_serie or 'No capturado' }}</dd></div>
+      <div><dt>Ubicación</dt><dd>{{ equipo.ubicacion or '—' }}</dd></div>
+      <div><dt>Área</dt><dd>{{ equipo.area.nombre }}</dd></div>
+      <div><dt>Categoría</dt><dd>{{ equipo.categoria.nombre }}</dd></div>
+      <div><dt>Mantenimiento preventivo</dt><dd>{% if equipo.requiere_preventivo %}Cada {{ equipo.periodicidad_valor }} {{ equipo.periodicidad_unidad|lower }}{% else %}No aplica{% endif %}</dd></div>
+      <div><dt>Descripción</dt><dd>{{ equipo.descripcion or '—' }}</dd></div>
+      <div><dt>Registrado</dt><dd>{{ equipo.fecha_registro.strftime('%d/%m/%Y') if equipo.fecha_registro else '—' }}</dd></div>
+    </dl>
+  </section>
+  {% if puede_admin %}
+  <aside class="detail-side"><section class="panel detail-panel">
+    <h2>Estado del equipo</h2>
+    <p class="muted-text">Un equipo inactivo no aparece al crear tickets, pero conserva su historial.</p>
+    <form method="post" action="{{ url_for('catalogos.cambiar_estado_equipo', id_equipo=equipo.id_equipo) }}">
+      <input type="hidden" name="estado" value="{{ 'false' if equipo.estado else 'true' }}">
+      <button class="button {{ 'secondary' if equipo.estado else 'primary' }}" type="submit">{{ 'Desactivar equipo' if equipo.estado else 'Activar equipo' }}</button>
+    </form>
+  </section></aside>
+  {% endif %}
+</div>
+{% endblock %}

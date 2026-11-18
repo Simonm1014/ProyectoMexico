@@ -3,46 +3,41 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#146478">
-  <title>{% block title %}Mi espacio{% endblock %} · ASB</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+  <meta name="theme-color" content="#127c72">
+  <title>{% block title %}Mantenimiento{% endblock %} · ASB</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/mockups.css') }}">
 </head>
 <body>
 {% set es_admin = usuario.rol.nombre == 'Administrador' %}
-{% set puede_crear = usuario.rol.nombre in ('Solicitante', 'Administrador') %}
-<section class="dashboard">
+{% set fn = (request.endpoint or '').split('.')[-1] %}{% set bp_nombre = request.blueprint or '' %}
+<div class="app-shell">
   <aside class="sidebar">
-    <div class="sidebar-top">
-      <div class="sidebar-logo"><img src="{{ url_for('static', filename='assets/logo.png') }}" alt="Automatización y Software del Bajío" onerror="this.parentNode.classList.add('no-logo');this.remove()"></div>
-      <div class="workspace"><strong>Operaciones</strong><small>Sede Central</small></div>
-      <nav aria-label="Espacio de trabajo">
-        <p class="nav-label">ESPACIO DE TRABAJO</p>
-        <a class="nav-item {% if request.endpoint == 'auth.home' %}active{% endif %}" href="{{ url_for('auth.home') }}"><span class="nav-symbol">▦</span><span>Mi espacio</span></a>
-        <a class="nav-item {% if request.endpoint in ('tickets.lista', 'tickets.detalle', 'tickets.actualizar_estado') %}active{% endif %}" href="{{ url_for('tickets.lista') }}"><span class="nav-symbol">▣</span><span>{{ 'Todos los tickets' if es_admin else 'Mis tickets' }}</span></a>
-        {% if puede_crear %}
-        <a class="nav-item {% if request.endpoint == 'tickets.nuevo' %}active{% endif %}" href="{{ url_for('tickets.nuevo') }}"><span class="nav-symbol">＋</span><span>Nueva solicitud</span></a>
-        {% endif %}
-      </nav>
-    </div>
+    <a class="brand" href="{{ url_for('auth.home') }}" aria-label="Inicio ASB"><span class="brand-mark">ASB</span><span>Automatización y<br>Software del Bajío</span></a>
+    <div class="workspace"><small>ESPACIO DE TRABAJO</small><strong>Mantenimiento</strong></div>
+    <nav aria-label="Navegación principal">
+      <small class="nav-heading">OPERACIÓN</small>
+      <a class="nav-link {{ 'active' if request.endpoint == 'auth.home' else '' }}" href="{{ url_for('auth.home') }}"><span>⌂</span>Mi espacio</a>
+      <a class="nav-link {{ 'active' if bp_nombre == 'tickets' else '' }}" href="{{ url_for('tickets.lista') }}"><span>▤</span>{{ 'Todos los tickets' if es_admin else 'Mis tickets' }}</a>
+      <a class="nav-link {{ 'active' if bp_nombre == 'catalogos' and ('equipo' in fn or fn == 'inventario') else '' }}" href="{{ url_for('catalogos.buscar_equipos') }}"><span>▦</span>Equipos</a>
+      {% if es_admin %}
+      <small class="nav-heading nav-gap">ADMINISTRACIÓN</small>
+      <a class="nav-link {{ 'active' if bp_nombre == 'catalogos' and (fn == 'admin' or 'catalogo' in fn) else '' }}" href="{{ url_for('catalogos.admin') }}"><span>☷</span>Catálogos</a>
+      {% endif %}
+    </nav>
     <div class="sidebar-bottom">
       <div class="profile"><span class="avatar">{{ usuario.nombre[:1] }}{{ usuario.apellido[:1] }}</span><span><strong>{{ usuario.nombre }} {{ usuario.apellido }}</strong><small>{{ usuario.rol.nombre }}</small></span></div>
-      <form method="post" action="{{ url_for('auth.logout') }}">
-        <button class="nav-item" type="submit"><span class="nav-symbol">⇥</span><span>Cerrar sesión</span></button>
-      </form>
+      <form method="post" action="{{ url_for('auth.logout') }}"><button class="signout" type="submit">↪ &nbsp; Cerrar sesión</button></form>
     </div>
   </aside>
-  <div class="main-area">
-    <header class="topbar">
-      <div class="breadcrumb">Mantenimiento <b>› &nbsp; {% block crumb %}Mi espacio{% endblock %}</b></div>
-      <span class="role-pill">• &nbsp;{{ usuario.rol.nombre }}</span>
-    </header>
-    <main class="page">
+  <main class="main-area">
+    <header class="topbar"><div class="breadcrumbs"><a href="{{ url_for('auth.home') }}">Inicio</a><span>›</span><span>{% block crumb %}Mantenimiento{% endblock %}</span></div><div class="access"><i></i>Acceso autorizado</div></header>
+    <section class="page-content">
       {% with mensajes = get_flashed_messages() %}
-        {% for m in mensajes %}<div class="alert ok" role="status">{{ m }}</div>{% endfor %}
+        {% for m in mensajes %}<div class="flash" role="status">{{ m }}</div>{% endfor %}
       {% endwith %}
       {% block content %}{% endblock %}
-    </main>
-  </div>
-</section>
+    </section>
+  </main>
+</div>
 </body>
 </html>

@@ -110,5 +110,7 @@ def home():
         "en_progreso": sum(t.estado == "En progreso" for t in tickets),
         "resueltos": sum(t.estado in ("Resuelto", "Cerrado") for t in tickets),
     }
+    puede_crear = usuario.rol.nombre in ("Solicitante", "Administrador")
     return render_template("home.html", usuario=usuario, tickets=tickets,
-                           recientes=tickets[:5], resumen=resumen, fecha_hoy=_fecha_larga())
+                           recientes=tickets[:5], resumen=resumen, fecha_hoy=_fecha_larga(),
+                           puede_crear=puede_crear)

@@ -1,116 +1,125 @@
 {% extends "base.html" %}
-{% from "_macros.html" import estado_badge, codigo, solicitantes %}
+{% from "_macros.html" import estado_badge, prioridad_badge, codigo, solicitantes %}
 {% block title %}{{ codigo(ticket) }}{% endblock %}
-{% block crumb %}{{ codigo(ticket) }}{% endblock %}
+{% block crumb %}<a href="{{ url_for('tickets.lista') }}">Tickets</a> › {{ codigo(ticket) }}{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="eyebrow">SOLICITUD DE MANTENIMIENTO</div>
+<div class="page-heading detail-heading">
   <div>
     <a class="back-link" href="{{ url_for('tickets.lista') }}">← Volver a tickets</a>
-    <h1>{{ ticket.titulo }}</h1>
-    <p>{{ codigo(ticket) }} · Creado el {{ ticket.fecha_creacion.strftime('%d/%m/%Y') }}</p>
+    <h1>{{ codigo(ticket) }}</h1>
+    <p>Registrado el {{ ticket.fecha_creacion.strftime('%d/%m/%Y a las %H:%M') }} por {{ solicitantes(ticket) }}</p>
   </div>
-  {{ estado_badge(ticket.estado) }}
+  <div class="detail-actions"><span class="badge state large">{{ ticket.estado }}</span></div>
 </div>
 
-<div class="detail-grid">
-  <article class="card">
-    <h2>Descripción</h2>
-    <p class="meta">Folio: <strong>{{ ticket.folio or codigo(ticket) }}</strong> · Solicitante: {{ solicitantes(ticket) }}</p>
-    {% if ticket.equipo %}<p class="meta">Equipo: {{ ticket.equipo.codigo }} · {{ ticket.equipo.nombre }} ({{ ticket.equipo.area.nombre }}{% if ticket.equipo.ubicacion %} — {{ ticket.equipo.ubicacion }}{% endif %})</p>{% endif %}
-    {% if ticket.detectado_por %}<p class="meta">Detectado por: {{ ticket.detectado_por.nombre }} {{ ticket.detectado_por.apellido }}</p>{% endif %}
-    {% if ticket.prioridad %}<p class="meta">Prioridad: <strong>{{ ticket.prioridad.nombre }}</strong></p>{% endif %}
-    {% if ticket.categoria %}<p class="meta">Categoría: {{ ticket.categoria }}{% if ticket.tipo %} · Tipo: {{ ticket.tipo.nombre }}{% endif %}</p>{% endif %}
-    <p class="meta">Responsable actual:
-      {% if responsable_actual %}
-        <strong>{{ responsable_actual.nombre }} {{ responsable_actual.apellido }}</strong>
-      {% else %}
-        <strong>Sin asignar</strong>
-      {% endif %}
-    </p>
-    <p class="description">{{ ticket.descripcion or 'Sin descripción.' }}</p>
-    {% if ticket.evidencias %}
-    <h2 class="evidence-heading">Evidencia</h2>
-    <ul class="participants">
-      {% for evidencia in ticket.evidencias %}
-      <li><a href="{{ url_for('tickets.descargar_evidencia', id_ticket=ticket.id_ticket, id_evidencia=evidencia.id_evidencia) }}">{{ evidencia.nombre_archivo }}</a><small>{{ (evidencia.tamano_bytes / 1024)|round|int }} KB</small></li>
-      {% endfor %}
-    </ul>
-    {% endif %}
-    {% if puede_clasificar %}
-    <form class="classification-form" method="post" action="{{ url_for('tickets.clasificar_y_asignar', id_ticket=ticket.id_ticket) }}">
-      <h2>Clasificación y asignación</h2>
-      <div class="classification-grid">
-        <label class="field"><span>Categoría *</span>
-          <select name="categoria" required>
-            <option value="">Selecciona</option>
-            {% for categoria in categorias %}
-            <option value="{{ categoria }}" {% if ticket.categoria == categoria %}selected{% endif %}>{{ categoria }}</option>
-            {% endfor %}
-          </select>
-        </label>
-        <label class="field"><span>Tipo de solicitud *</span>
-          <select name="tipo_id" required>
-            <option value="">Selecciona</option>
-            {% for tipo in tipos_solicitud %}
-            <option value="{{ tipo.id_tipo }}" {% if ticket.id_tipo == tipo.id_tipo %}selected{% endif %}>{{ tipo.nombre }}</option>
-            {% endfor %}
-          </select>
-        </label>
-        <label class="field"><span>Responsable *</span>
-          <select name="responsable_id" required>
-            <option value="">Selecciona</option>
-            {% for responsable in responsables %}
-            <option value="{{ responsable.id_usuario }}" {% if responsable_actual and responsable_actual.id_usuario == responsable.id_usuario %}selected{% endif %}>{{ responsable.nombre }} {{ responsable.apellido }}</option>
-            {% endfor %}
-          </select>
-        </label>
+<div class="detail-layout">
+  <div class="detail-main">
+    <section class="panel detail-panel">
+      <div class="detail-title">
+        <div>
+          {% if ticket.categoria or ticket.tipo %}<span class="eyebrow">{{ ticket.categoria or '' }}{% if ticket.categoria and ticket.tipo %} · {% endif %}{% if ticket.tipo %}Tipo: {{ ticket.tipo.nombre }}{% endif %}</span>{% endif %}
+          <h2>{{ ticket.titulo }}</h2>
+        </div>
+        {% if ticket.prioridad %}<span class="priority {{ ticket.prioridad.nombre|lower }}">{{ ticket.prioridad.nombre }} prioridad</span>{% endif %}
       </div>
-      <label class="field"><span>Motivo de reasignación (obligatorio al cambiar responsable)</span>
-        <textarea name="motivo" maxlength="500" placeholder="Explica por qué se cambia el responsable"></textarea>
-      </label>
-      <button class="primary classification-button" type="submit">Guardar clasificación</button>
-    </form>
+      <p class="description">{{ ticket.descripcion or 'Sin descripción.' }}</p>
+      {% if ticket.equipo %}
+      <div class="detail-divider"></div>
+      <div class="equipment-summary"><span class="equipment-icon">▦</span><div><small>EQUIPO AFECTADO</small>
+        <strong>{{ ticket.equipo.codigo }} · {{ ticket.equipo.nombre }}</strong>
+        <span>{{ ticket.equipo.area.nombre }}{% if ticket.equipo.ubicacion %} — {{ ticket.equipo.ubicacion }}{% endif %}</span></div></div>
+      {% endif %}
+      {% if ticket.evidencias %}
+      <div class="detail-divider"></div>
+      <h3>Evidencia</h3>
+      <ul class="attachment-list">
+        {% for evidencia in ticket.evidencias %}
+        <li><span>▧ {{ evidencia.nombre_archivo }} <small class="muted-text">· {{ (evidencia.tamano_bytes / 1024)|round|int }} KB</small></span><a href="{{ url_for('tickets.descargar_evidencia', id_ticket=ticket.id_ticket, id_evidencia=evidencia.id_evidencia) }}">Ver archivo ↗</a></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+
+    {% if puede_clasificar %}
+    <section class="panel detail-panel">
+      <form class="classification-form" method="post" action="{{ url_for('tickets.clasificar_y_asignar', id_ticket=ticket.id_ticket) }}">
+        <div class="panel-heading"><div><h2>Clasificación y asignación</h2><p>Define la categoría, el tipo y quién atiende el ticket.</p></div></div>
+        <div class="form-grid" style="margin-top:16px">
+          <label><span class="field-label">Categoría <b>*</b></span>
+            <select name="categoria" required>
+              <option value="">Selecciona</option>
+              {% for categoria in categorias %}<option value="{{ categoria }}" {% if ticket.categoria == categoria %}selected{% endif %}>{{ categoria }}</option>{% endfor %}
+            </select></label>
+          <label><span class="field-label">Tipo de solicitud <b>*</b></span>
+            <select name="tipo_id" required>
+              <option value="">Selecciona</option>
+              {% for tipo in tipos_solicitud %}<option value="{{ tipo.id_tipo }}" {% if ticket.id_tipo == tipo.id_tipo %}selected{% endif %}>{{ tipo.nombre }}</option>{% endfor %}
+            </select></label>
+          <label class="span-2"><span class="field-label">Responsable <b>*</b></span>
+            <select name="responsable_id" required>
+              <option value="">Selecciona</option>
+              {% for responsable in responsables %}<option value="{{ responsable.id_usuario }}" {% if responsable_actual and responsable_actual.id_usuario == responsable.id_usuario %}selected{% endif %}>{{ responsable.nombre }} {{ responsable.apellido }}</option>{% endfor %}
+            </select></label>
+          <label class="span-2"><span class="field-label">Motivo de reasignación (obligatorio al cambiar responsable)</span>
+            <textarea name="motivo" maxlength="500" rows="3" placeholder="Explica por qué se cambia el responsable"></textarea></label>
+        </div>
+        <div class="form-actions" style="margin-top:16px"><button class="button primary classification-button" type="submit">Guardar clasificación</button></div>
+      </form>
+    </section>
     {% endif %}
+
     {% if puede_gestionar %}
-    <form class="status-form" method="post" action="{{ url_for('tickets.actualizar_estado', id_ticket=ticket.id_ticket) }}">
-      <label class="field"><span>Cambiar estado</span>
-        <select id="estado" name="estado">{% for e in estados %}<option {% if e == ticket.estado %}selected{% endif %}>{{ e }}</option>{% endfor %}</select>
-      </label>
-      <button class="primary" type="submit">Guardar</button>
-    </form>
+    <section class="panel detail-panel">
+      <form class="state-form status-form" method="post" action="{{ url_for('tickets.actualizar_estado', id_ticket=ticket.id_ticket) }}">
+        <label><span class="field-label">Cambiar estado</span>
+          <select id="estado" name="estado">{% for e in estados %}<option {% if e == ticket.estado %}selected{% endif %}>{{ e }}</option>{% endfor %}</select></label>
+        <button class="button primary" type="submit">Guardar</button>
+      </form>
+    </section>
     {% endif %}
-  </article>
-  <aside class="card">
-    <h2>Participantes</h2>
-    <ul class="participants">
-      {% for p in ticket.participantes %}
-      <li><span class="avatar">{{ p.usuario.nombre[:1] }}{{ p.usuario.apellido[:1] }}</span><span>{{ p.usuario.nombre }} {{ p.usuario.apellido }}<small>{{ p.tipo_participacion }}</small></span></li>
-      {% endfor %}
-    </ul>
+
+    <section class="panel detail-panel assignment-history">
+      <div class="panel-heading"><div><h2>Historial de asignaciones</h2><p>Quién atiende el ticket y cuándo cambió</p></div></div>
+      {% if ticket.asignaciones %}
+      <ol class="timeline">
+        {% for asignacion in ticket.asignaciones %}
+        <li><span class="timeline-dot"></span><div>
+          <div class="timeline-meta"><strong>{{ asignacion.responsable_nuevo.nombre }} {{ asignacion.responsable_nuevo.apellido }}</strong><time>{{ asignacion.fecha_creacion.strftime('%d/%m/%Y %H:%M') }}</time></div>
+          <p>{% if asignacion.responsable_anterior %}Reasignado desde {{ asignacion.responsable_anterior.nombre }} {{ asignacion.responsable_anterior.apellido }}{% else %}Primera asignación{% endif %} · por {{ asignacion.realizado_por.nombre }} {{ asignacion.realizado_por.apellido }}</p>
+          {% if asignacion.motivo %}<blockquote>Motivo: {{ asignacion.motivo }}</blockquote>{% endif %}
+        </div></li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      <p class="muted-text" style="margin-top:14px">Todavía no hay cambios de asignación registrados.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <aside class="detail-side">
+    <section class="panel detail-panel">
+      <h2>Datos de atención</h2>
+      <dl class="info-list">
+        <div><dt>Folio</dt><dd>{{ codigo(ticket) }}</dd></div>
+        <div><dt>Estado</dt><dd>{{ estado_badge(ticket.estado) }}</dd></div>
+        <div><dt>Prioridad</dt><dd>{{ prioridad_badge(ticket.prioridad) }}</dd></div>
+        <div><dt>Solicitante</dt><dd>{{ solicitantes(ticket) }}</dd></div>
+        <div><dt>Detectado por</dt><dd>{% if ticket.detectado_por %}{{ ticket.detectado_por.nombre }} {{ ticket.detectado_por.apellido }}{% else %}—{% endif %}</dd></div>
+        <div><dt>Responsable</dt><dd>{% if responsable_actual %}{{ responsable_actual.nombre }} {{ responsable_actual.apellido }}{% else %}Pendiente de asignación{% endif %}</dd></div>
+        <div><dt>Área</dt><dd>{{ ticket.equipo.area.nombre if ticket.equipo else '—' }}</dd></div>
+        <div><dt>Fecha de registro</dt><dd>{{ ticket.fecha_creacion.strftime('%d/%m/%Y %H:%M') }}</dd></div>
+      </dl>
+    </section>
+    <section class="panel detail-panel">
+      <h2>Participantes</h2>
+      <dl class="info-list">
+        {% for p in ticket.participantes %}
+        <div><dt>{{ p.tipo_participacion }}</dt><dd>{{ p.usuario.nombre }} {{ p.usuario.apellido }}</dd></div>
+        {% endfor %}
+      </dl>
+    </section>
+    <section class="privacy-note"><span>♧</span><div><strong>Información protegida</strong><p>Este detalle y sus archivos se muestran según los permisos de tu cuenta.</p></div></section>
   </aside>
 </div>
-
-<section class="card assignment-history">
-  <h2>Historial de asignaciones</h2>
-  {% if ticket.asignaciones %}
-  <ol class="timeline">
-    {% for asignacion in ticket.asignaciones %}
-    <li>
-      <strong>{{ asignacion.responsable_nuevo.nombre }} {{ asignacion.responsable_nuevo.apellido }}</strong>
-      <p>
-        {% if asignacion.responsable_anterior %}
-        Reasignado desde {{ asignacion.responsable_anterior.nombre }} {{ asignacion.responsable_anterior.apellido }}
-        {% else %}
-        Primera asignación
-        {% endif %}
-      </p>
-      {% if asignacion.motivo %}<p class="timeline-motive">Motivo: {{ asignacion.motivo }}</p>{% endif %}
-      <small>{{ asignacion.fecha_creacion.strftime('%d/%m/%Y %H:%M') }} · {{ asignacion.realizado_por.nombre }} {{ asignacion.realizado_por.apellido }}</small>
-    </li>
-    {% endfor %}
-  </ol>
-  {% else %}
-  <p class="empty">Todavía no hay cambios de asignación registrados.</p>
-  {% endif %}
-</section>
 {% endblock %}

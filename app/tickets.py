@@ -11,6 +11,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from werkzeug.utils import secure_filename
 from . import db
 from .auth import login_required
+from .paginacion import paginar
 from .models import (Equipo, Prioridad, Rol, Ticket, TicketAsignacion,
                      TicketEvidencia, TicketParticipante, TipoSolicitud, Usuario)
 
@@ -188,10 +189,20 @@ def lista():
     todos = tickets_visibles(usuario)
     filtrando = any(filtros.values())
     tickets = tickets_visibles(usuario, filtros) if filtrando else todos
+    pagina_tickets, paginacion = paginar(tickets, "tickets.lista", por_pagina=15)
+    resumen = {
+        "total": len(todos),
+        "pendientes": sum(t.estado == "Abierto" for t in todos),
+        "en_proceso": sum(t.estado == "En progreso" for t in todos),
+        "urgentes": sum(bool(t.prioridad) and t.prioridad.nivel >= 3 and t.estado not in ("Resuelto", "Cerrado")
+                        for t in todos),
+    }
     puede_crear = usuario.rol.nombre in ("Solicitante", "Administrador")
-    return render_template("tickets.html", tickets=tickets, usuario=usuario,
+    return render_template("tickets.html", tickets=pagina_tickets, usuario=usuario,
                            puede_crear=puede_crear, filtros=filtros,
                            filtrando=filtrando, total_visibles=len(todos),
+                           total_filtrados=len(tickets), resumen=resumen,
+                           paginacion=paginacion,
                            opciones=opciones_filtro(todos),
                            prioridades=prioridades_activas(), estados=ESTADOS)
 

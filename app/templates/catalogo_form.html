@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% set titulo = ('Editar ' if item else 'Nuevo valor: ') ~ singular %}
+{% block title %}{{ titulo }}{% endblock %}
+{% block crumb %}<a href="{{ url_for('catalogos.admin', tipo=clave) }}">Catálogos</a> › {{ titulo }}{% endblock %}
+{% block content %}
+<div class="eyebrow">ADMINISTRACIÓN · {{ etiqueta|upper }}</div>
+<div class="page-heading"><div><h1>{{ titulo|capitalize }}</h1><p>Los valores desactivados se conservan en el historial pero no se ofrecen en registros nuevos.</p></div><a class="button secondary" href="{{ url_for('catalogos.admin', tipo=clave) }}">Cancelar</a></div>
+<form class="form-layout" method="post" action="{{ url_for('catalogos.actualizar_catalogo', clave=clave, id_fila=(item.id_area if clave == 'areas' else item.id_categoria if clave == 'categorias' else item.id_tipo if clave == 'tipos' else item.id_prioridad)) if item else url_for('catalogos.crear_' ~ {'areas': 'area', 'categorias': 'categoria', 'tipos': 'tipo', 'prioridades': 'prioridad'}[clave]) }}">
+  <section class="panel form-panel"><div class="form-grid">
+    <label class="span-2"><span class="field-label">Nombre <b>*</b></span><input name="nombre" maxlength="100" required autofocus value="{{ item.nombre if item else '' }}"></label>
+    <label class="span-2"><span class="field-label">Descripción</span><textarea name="descripcion" rows="3">{{ item.descripcion if item and item.descripcion else '' }}</textarea></label>
+    {% if clave == 'prioridades' %}<label><span class="field-label">Nivel <b>*</b></span><input type="number" min="1" name="nivel" required value="{{ item.nivel if item else '' }}"><small class="hint">Entre más alto el nivel, más urgente.</small></label>{% endif %}
+  </div></section>
+  <div class="form-actions"><span><b>*</b> Campo obligatorio</span><button class="button primary" type="submit">{{ 'Guardar cambios' if item else 'Crear valor' }}</button></div>
+</form>
+{% endblock %}

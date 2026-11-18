@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pie_paginacion %}
+{% block title %}Equipos{% endblock %}{% block crumb %}Equipos{% endblock %}
+{% block content %}
+<div class="eyebrow">INVENTARIO</div>
+<div class="page-heading"><div><h1>Equipos</h1><p>Localiza equipos registrados y consulta su información operativa.</p></div>{% if puede_admin %}<a class="button primary" href="{{ url_for('catalogos.equipo_nuevo') }}">＋ Registrar equipo</a>{% endif %}</div>
+<section class="stat-grid compact-stats">
+  <article class="stat-card"><span>Equipos registrados</span><strong>{{ resumen.total }}</strong></article>
+  <article class="stat-card"><span>Activos</span><strong class="stat-green">{{ resumen.activos }}</strong></article>
+  <article class="stat-card"><span>Con mantenimiento preventivo</span><strong>{{ resumen.preventivos }}</strong></article>
+</section>
+<section class="panel">
+  <form class="filter-grid" method="get" action="{{ url_for('catalogos.buscar_equipos') }}">
+    <label class="searchbox wide-search"><span>⌕</span><input type="search" name="q" value="{{ filtros.q }}" placeholder="Buscar por nombre, código, serie, marca o ubicación"></label>
+    <label><span class="field-label">Área</span><select name="area"><option value="">Todas las áreas</option>{% for a in areas %}<option value="{{ a.id_area }}" {{ 'selected' if filtros.area == a.id_area else '' }}>{{ a.nombre }}</option>{% endfor %}</select></label>
+    <label><span class="field-label">Categoría</span><select name="categoria"><option value="">Todas las categorías</option>{% for c in categorias %}<option value="{{ c.id_categoria }}" {{ 'selected' if filtros.categoria == c.id_categoria else '' }}>{{ c.nombre }}</option>{% endfor %}</select></label>
+    {% if puede_admin %}<label><span class="field-label">Estado</span><select name="activo"><option value="1" {{ 'selected' if filtros.activo == '1' else '' }}>Activos</option><option value="" {{ 'selected' if filtros.activo == '' else '' }}>Todos</option><option value="0" {{ 'selected' if filtros.activo == '0' else '' }}>Inactivos</option></select></label>{% endif %}
+    <div class="filter-actions"><button class="button primary" type="submit">Buscar equipos</button><a href="{{ url_for('catalogos.buscar_equipos') }}" class="clear-link">Limpiar</a></div>
+  </form>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Equipo</th><th>Código / serie</th><th>Área</th><th>Categoría</th><th>Ubicación</th><th>Preventivo</th><th>Estado</th><th></th></tr></thead>
+    <tbody>
+    {% for e in equipos %}
+      <tr>
+        <td><a class="table-title" href="{{ url_for('catalogos.ver_equipo', id_equipo=e.id_equipo) }}">{{ e.nombre }}</a><small class="subline">{{ e.marca or '' }} {{ e.modelo or '' }}</small></td>
+        <td>{{ e.codigo }}<small class="subline">S/N {{ e.numero_serie or 'No capturado' }}</small></td>
+        <td>{{ e.area.nombre }}</td><td>{{ e.categoria.nombre }}</td><td>{{ e.ubicacion or '—' }}</td>
+        <td>{% if e.requiere_preventivo %}<span class="badge info">Cada {{ e.periodicidad_valor }} {{ e.periodicidad_unidad|lower }}</span>{% else %}No aplica{% endif %}</td>
+        <td><span class="badge {{ 'success' if e.estado else 'muted' }}"><i></i>{{ 'Activo' if e.estado else 'Inactivo' }}</span></td>
+        <td><a class="icon-link" aria-label="Ver {{ e.nombre }}" href="{{ url_for('catalogos.ver_equipo', id_equipo=e.id_equipo) }}">→</a></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8"><div class="empty-state"><span class="empty-icon">▦</span><strong>Sin equipos para mostrar</strong><p>Ajusta la búsqueda o los filtros para encontrar un equipo.</p></div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {{ pie_paginacion(paginacion, 'equipos') }}
+</section>
+{% endblock %}

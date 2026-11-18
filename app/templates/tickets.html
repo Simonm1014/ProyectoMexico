@@ -1,89 +1,91 @@
 {% extends "base.html" %}
-{% from "_macros.html" import estado_badge, codigo, responsables, solicitantes %}
+{% from "_macros.html" import estado_badge, prioridad_badge, codigo, responsables, solicitantes %}
 {% block title %}{{ 'Todos los tickets' if es_admin else 'Mis tickets' }}{% endblock %}
 {% block crumb %}{{ 'Todos los tickets' if es_admin else 'Mis tickets' }}{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="eyebrow">MESA DE SERVICIO</div>
+<div class="page-heading">
   <div>
     <h1>{{ 'Todos los tickets' if es_admin else 'Mis tickets' }}</h1>
-    <p>{{ 'Vista de administrador: todos los tickets del sistema.' if es_admin else 'Solicitudes donde participas.' }}</p>
+    <p>{{ 'Vista de administrador: todas las solicitudes del sistema.' if es_admin else 'Consulta las solicitudes donde participas y revisa su estado de atención.' }}</p>
   </div>
-  {% if puede_crear %}<a class="primary new-request" href="{{ url_for('tickets.nuevo') }}">＋ &nbsp; Nueva solicitud</a>{% endif %}
+  {% if puede_crear %}<a class="button primary" href="{{ url_for('tickets.nuevo') }}">＋ Registrar solicitud</a>{% endif %}
 </div>
 
-{% if total_visibles %}
-<form class="filters-card" method="get" action="{{ url_for('tickets.lista') }}" aria-label="Filtros de tickets">
-  <div class="filters-grid">
-    <label class="field"><span>Folio</span>
-      <input type="search" name="folio" value="{{ filtros.folio }}" maxlength="20" placeholder="TCK-…">
-    </label>
-    <label class="field"><span>Equipo</span>
-      <select name="equipo_id">
-        <option value="">Todos</option>
-        {% for e in opciones.equipos %}<option value="{{ e.id_equipo }}" {% if filtros.equipo_id == e.id_equipo %}selected{% endif %}>{{ e.codigo }} · {{ e.nombre }}</option>{% endfor %}
-      </select>
-    </label>
-    <label class="field"><span>Área</span>
-      <select name="area_id">
-        <option value="">Todas</option>
-        {% for a in opciones.areas %}<option value="{{ a.id_area }}" {% if filtros.area_id == a.id_area %}selected{% endif %}>{{ a.nombre }}</option>{% endfor %}
-      </select>
-    </label>
-    <label class="field"><span>Solicitante</span>
-      <select name="solicitante_id">
-        <option value="">Todos</option>
-        {% for u in opciones.solicitantes %}<option value="{{ u.id_usuario }}" {% if filtros.solicitante_id == u.id_usuario %}selected{% endif %}>{{ u.nombre }} {{ u.apellido }}</option>{% endfor %}
-      </select>
-    </label>
-    <label class="field"><span>Responsable</span>
-      <select name="responsable_id">
-        <option value="">Todos</option>
-        {% for u in opciones.responsables %}<option value="{{ u.id_usuario }}" {% if filtros.responsable_id == u.id_usuario %}selected{% endif %}>{{ u.nombre }} {{ u.apellido }}</option>{% endfor %}
-      </select>
-    </label>
-    <label class="field"><span>Prioridad</span>
-      <select name="prioridad_id">
-        <option value="">Todas</option>
-        {% for pr in prioridades %}<option value="{{ pr.id_prioridad }}" {% if filtros.prioridad_id == pr.id_prioridad %}selected{% endif %}>{{ pr.nombre }}</option>{% endfor %}
-      </select>
-    </label>
-    <label class="field"><span>Estado</span>
-      <select name="estado">
-        <option value="">Todos</option>
-        {% for e in estados %}<option value="{{ e }}" {% if filtros.estado == e %}selected{% endif %}>{{ e }}</option>{% endfor %}
-      </select>
-    </label>
-  </div>
-  <div class="filters-actions">
-    <button class="primary" type="submit">Filtrar</button>
-    {% if filtrando %}<a class="detail-link" href="{{ url_for('tickets.lista') }}">Limpiar filtros</a>{% endif %}
-    <span class="filters-count">{{ tickets|length }} de {{ total_visibles }} ticket{{ '' if total_visibles == 1 else 's' }}</span>
-  </div>
-</form>
-{% endif %}
+<section class="stat-grid" aria-label="Resumen">
+  <article class="stat-card"><span>Tickets visibles</span><strong>{{ resumen.total }}</strong><small>Según tu nivel de acceso</small></article>
+  <article class="stat-card"><span>Por atender</span><strong>{{ resumen.pendientes }}</strong><small class="stat-blue">Abiertos</small></article>
+  <article class="stat-card"><span>En proceso</span><strong>{{ resumen.en_proceso }}</strong><small class="stat-blue">En progreso</small></article>
+  <article class="stat-card"><span>Atención urgente</span><strong class="stat-orange">{{ resumen.urgentes }}</strong><small>Prioridad alta o crítica sin resolver</small></article>
+</section>
 
-<section class="ticket-card" aria-label="Listado de tickets">
-  {% if tickets %}
-  <table class="ticket-table">
-    <thead><tr><th>TICKET</th><th>EQUIPO</th><th>SOLICITANTE</th><th>RESPONSABLE</th><th>PRIORIDAD</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead>
-    <tbody>
-    {% for t in tickets %}
-      <tr>
-        <td><div class="ticket-main"><span class="ticket-id">{{ codigo(t) }}</span><strong>{{ t.titulo }}</strong></div><div class="ticket-location">Creado el {{ t.fecha_creacion.strftime('%d/%m/%Y') }}</div></td>
-        <td>{% if t.equipo %}{{ t.equipo.codigo }} · {{ t.equipo.nombre }}<div class="ticket-location">{{ t.equipo.area.nombre }}</div>{% else %}—{% endif %}</td>
-        <td>{{ solicitantes(t) }}</td>
-        <td>{{ responsables(t) }}</td>
-        <td>{{ t.prioridad.nombre if t.prioridad else '—' }}</td>
-        <td>{{ estado_badge(t.estado) }}</td>
-        <td><a class="detail-link" href="{{ url_for('tickets.detalle', id_ticket=t.id_ticket) }}">Ver detalle →</a></td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% elif filtrando %}
-  <p class="empty">No se encontraron tickets con los filtros aplicados. <a class="detail-link" href="{{ url_for('tickets.lista') }}">Limpiar filtros</a></p>
-  {% else %}
-  <p class="empty">No hay tickets visibles para tu cuenta.</p>
+<section class="panel">
+  {% if total_visibles %}
+  <form class="ticket-filters" method="get" action="{{ url_for('tickets.lista') }}" aria-label="Filtros de tickets">
+    <label class="searchbox ticket-search"><span>⌕</span>
+      <input type="search" name="folio" value="{{ filtros.folio }}" maxlength="20" placeholder="Buscar por folio (TCK-…)">
+    </label>
+    <div class="filter-row">
+      <label><span class="field-label">Equipo</span>
+        <select name="equipo_id"><option value="">Todos</option>
+          {% for e in opciones.equipos %}<option value="{{ e.id_equipo }}" {% if filtros.equipo_id == e.id_equipo %}selected{% endif %}>{{ e.codigo }} · {{ e.nombre }}</option>{% endfor %}
+        </select></label>
+      <label><span class="field-label">Solicitante</span>
+        <select name="solicitante_id"><option value="">Todos</option>
+          {% for u in opciones.solicitantes %}<option value="{{ u.id_usuario }}" {% if filtros.solicitante_id == u.id_usuario %}selected{% endif %}>{{ u.nombre }} {{ u.apellido }}</option>{% endfor %}
+        </select></label>
+      <label><span class="field-label">Responsable</span>
+        <select name="responsable_id"><option value="">Todos</option>
+          {% for u in opciones.responsables %}<option value="{{ u.id_usuario }}" {% if filtros.responsable_id == u.id_usuario %}selected{% endif %}>{{ u.nombre }} {{ u.apellido }}</option>{% endfor %}
+        </select></label>
+      <label><span class="field-label">Área</span>
+        <select name="area_id"><option value="">Todas</option>
+          {% for a in opciones.areas %}<option value="{{ a.id_area }}" {% if filtros.area_id == a.id_area %}selected{% endif %}>{{ a.nombre }}</option>{% endfor %}
+        </select></label>
+      <label><span class="field-label">Prioridad</span>
+        <select name="prioridad_id"><option value="">Todas</option>
+          {% for pr in prioridades %}<option value="{{ pr.id_prioridad }}" {% if filtros.prioridad_id == pr.id_prioridad %}selected{% endif %}>{{ pr.nombre }}</option>{% endfor %}
+        </select></label>
+      <label><span class="field-label">Estado</span>
+        <select name="estado"><option value="">Todos</option>
+          {% for e in estados %}<option value="{{ e }}" {% if filtros.estado == e %}selected{% endif %}>{{ e }}</option>{% endfor %}
+        </select></label>
+    </div>
+    <div class="filter-actions">
+      {% if filtrando %}<a class="clear-link" href="{{ url_for('tickets.lista') }}">Limpiar filtros</a>{% endif %}
+      <button class="button secondary" type="submit">Aplicar filtros</button>
+    </div>
+  </form>
   {% endif %}
+
+  <div class="list-caption"><strong>Solicitudes recientes</strong><span>{{ total_filtrados }} de {{ total_visibles }} ticket{{ '' if total_visibles == 1 else 's' }}</span></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Ticket / asunto</th><th>Equipo y área</th><th>Solicitante</th><th>Responsable</th><th>Prioridad</th><th>Estado</th><th>Registrado</th></tr></thead>
+      <tbody>
+      {% for t in tickets %}
+        <tr>
+          <td><a class="folio" href="{{ url_for('tickets.detalle', id_ticket=t.id_ticket) }}">{{ codigo(t) }}</a><a class="table-title" href="{{ url_for('tickets.detalle', id_ticket=t.id_ticket) }}">{{ t.titulo }}</a></td>
+          <td>{% if t.equipo %}{{ t.equipo.codigo }} · {{ t.equipo.nombre }}<small class="subline">{{ t.equipo.area.nombre }}</small>{% else %}—{% endif %}</td>
+          <td>{{ solicitantes(t) }}</td>
+          <td>{{ responsables(t) }}</td>
+          <td>{{ prioridad_badge(t.prioridad) }}</td>
+          <td>{{ estado_badge(t.estado) }}</td>
+          <td>{{ t.fecha_creacion.strftime('%d/%m/%Y') }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="7"><div class="empty-state"><span class="empty-icon">▤</span>
+          {% if filtrando %}
+          <strong>No se encontraron tickets con los filtros aplicados</strong><p>Cambia o limpia los filtros para ver otras solicitudes.</p>
+          <a class="button secondary small" href="{{ url_for('tickets.lista') }}">Limpiar filtros</a>
+          {% else %}
+          <strong>No hay tickets visibles para tu cuenta</strong><p>Cuando participes en una solicitud aparecerá aquí.</p>
+          {% endif %}
+        </div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="table-footer"><span>Mostrando {{ tickets|length }} de {{ total_filtrados }}</span><div class="pagination"><a class="button secondary small" href="{{ paginacion.prev_url }}" aria-label="Página anterior">‹</a><span>Página {{ paginacion.page }} de {{ paginacion.pages }}</span><a class="button secondary small" href="{{ paginacion.next_url }}" aria-label="Página siguiente">›</a></div></div>
 </section>
 {% endblock %}
