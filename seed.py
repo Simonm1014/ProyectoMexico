@@ -9,6 +9,7 @@ DATOS = [
     ("Ivan", "Inactivo", "inactivo@test.com", False, "Solicitante"),
     ("Admin", "Sistema", "admin@test.com", True, "Administrador"),
     ("Rosa", "Responsable", "responsable@test.com", True, "Responsable"),
+    ("Rasa", "Responsable", "2responsable@test.com", True, "Responsable"),
     ("Sara", "Solicitante", "solicitante@test.com", True, "Solicitante"),
     ("Rafael", "Retirado", "retirado@test.com", False, "Responsable"),
 ]

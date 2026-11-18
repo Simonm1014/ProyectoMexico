@@ -167,4 +167,14 @@ a.primary, a.secondary { text-decoration: none; }
 .no-logo { position: relative; }
 .no-logo::after { content: 'ASB'; color: #fff; font-size: 30px; font-weight: 700; letter-spacing: 3px; }
 .sidebar-logo.no-logo::after { font-size: 22px; }
+.classification-form { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.classification-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.classification-form textarea { min-height: 75px; }
+.classification-button { width: auto; min-width: 180px; padding: 0 18px; }
+.assignment-history { margin-top: 16px; }
+.timeline { display: grid; gap: 12px; margin: 0; padding-left: 18px; }
+.timeline li { padding-left: 4px; font-size: 12px; }
+.timeline p { margin: 3px 0; color: var(--muted); }
+.timeline-motive { color: var(--ink) !important; }
+.timeline small { color: var(--muted); font-size: 10px; }
 @media (max-width: 850px) { .detail-grid { grid-template-columns: 1fr; } }

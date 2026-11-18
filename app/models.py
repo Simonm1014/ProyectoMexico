@@ -62,6 +62,8 @@ class Ticket(db.Model):
     descripcion = db.Column(db.Text)
     detectado_por = db.Column(db.String(100))
     prioridad = db.Column(db.String(20))
+    categoria = db.Column(db.String(30))
+    tipo_solicitud = db.Column(db.String(30))
     estado = db.Column(db.String(30), nullable=False, default="Abierto")
     fecha_creacion = db.Column(
         db.DateTime, nullable=False,
@@ -74,6 +76,9 @@ class Ticket(db.Model):
     participantes = db.relationship("TicketParticipante", cascade="all, delete-orphan")
     evidencias = db.relationship("TicketAdjunto", back_populates="ticket",
                                 cascade="all, delete-orphan")
+    asignaciones = db.relationship("TicketAsignacion", back_populates="ticket",
+                                   cascade="all, delete-orphan",
+                                   order_by="TicketAsignacion.fecha_creacion.desc()")
 
 
 class Equipo(db.Model):
@@ -110,3 +115,22 @@ class TicketParticipante(db.Model):
     id_usuario = db.Column(db.Integer, db.ForeignKey("usuarios.id_usuario"), primary_key=True)
     tipo_participacion = db.Column(db.String(30), nullable=False)
     usuario = db.relationship("Usuario")
+
+
+class TicketAsignacion(db.Model):
+    __tablename__ = "ticket_asignaciones"
+
+    id_asignacion = db.Column(db.Integer, primary_key=True)
+    id_ticket = db.Column(db.Integer, db.ForeignKey("tickets.id_ticket"), nullable=False)
+    responsable_anterior_id = db.Column(db.Integer, db.ForeignKey("usuarios.id_usuario"))
+    responsable_nuevo_id = db.Column(db.Integer, db.ForeignKey("usuarios.id_usuario"), nullable=False)
+    realizado_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id_usuario"), nullable=False)
+    motivo = db.Column(db.String(500))
+    fecha_creacion = db.Column(
+        db.DateTime, nullable=False,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+    ticket = db.relationship("Ticket", back_populates="asignaciones")
+    responsable_anterior = db.relationship("Usuario", foreign_keys=[responsable_anterior_id])
+    responsable_nuevo = db.relationship("Usuario", foreign_keys=[responsable_nuevo_id])
+    realizado_por = db.relationship("Usuario", foreign_keys=[realizado_por_id])

@@ -10,6 +10,12 @@ Se permite adjuntar un archivo JPG, PNG o PDF de hasta 10 MB. El servidor valida
 
 Las prioridades iniciales son Baja, Media, Alta y Urgente. El catálogo mínimo de equipos contiene código, nombre, área, ubicación y estado activo; `seed.py` agrega equipos ficticios de demostración sin duplicarlos.
 
+## Clasificación y asignación (HU-07)
+
+Administradores y responsables asignados pueden clasificar el ticket con categoría Correctiva, Preventiva o Mejora y tipo Falla, Incidente, Servicio o Requerimiento. El responsable debe tener el rol `Responsable` y estar activo.
+
+Una asignación inicial y cada reasignación quedan registradas en `ticket_asignaciones`. La reasignación exige un motivo de hasta 500 caracteres. El historial conserva responsable anterior, responsable nuevo, usuario que realizó el cambio, fecha y explicación. No se admite una reasignación a una cuenta inactiva o con otro rol.
+
 ## Permisos
 
 | Rol | Consulta | Creación | Cambio de estado |
