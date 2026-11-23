@@ -32,6 +32,12 @@ def create_app(config=None):
     if config:
         app.config.update(config)
 
+    uri = app.config.get("SQLALCHEMY_DATABASE_URI")
+    for prefijo in ("postgres://", "postgresql://"):  # Render entrega una de estas; el proyecto usa psycopg2
+        if uri and str(uri).startswith(prefijo):
+            app.config["SQLALCHEMY_DATABASE_URI"] = "postgresql+psycopg2://" + str(uri)[len(prefijo):]
+            break
+
     if not app.config.get("SECRET_KEY"):
         raise RuntimeError("Configura SECRET_KEY en .env antes de iniciar la aplicación.")
     if not app.config.get("SQLALCHEMY_DATABASE_URI"):
