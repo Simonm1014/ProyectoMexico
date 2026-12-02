@@ -9,7 +9,7 @@ from sqlalchemy import and_
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.orm import joinedload, selectinload
 from werkzeug.utils import secure_filename
-from . import db, estados as est
+from . import db, estados as est, historial as hist
 from .auth import login_required
 from .paginacion import paginar
 from .models import (Equipo, Prioridad, Rol, Ticket, TicketComentario, TicketEvidencia,
@@ -350,7 +350,35 @@ def detalle(id_ticket):
         transiciones=[(e, est.etiqueta(e)) for e in est.transiciones_disponibles(ticket)],
         tiempos=est.calcular_tiempos(ticket.historial, ticket.periodos_fuera_servicio,
                                      ticket.estado),
-        periodo_abierto=periodo_abierto, usuario=usuario, seguimiento=seguimiento(ticket))
+        periodo_abierto=periodo_abierto, usuario=usuario, seguimiento=seguimiento(ticket),
+        puede_ver_historial=hist.puede_consultar(usuario))
+
+
+# --- HU-11: historial cronológico -----------------------------------------------------
+
+@bp.route("/<int:id_ticket>/historial")
+@login_required
+def historial(id_ticket):
+    """Historial completo del ticket (solo lectura: no hay rutas para editarlo ni borrarlo).
+
+    Un ticket ajeno responde 404 (no se revela que existe); un rol sin el permiso
+    `consultar_historial_tickets` recibe 403. En PostgreSQL la función
+    `fn_historial_ticket` vuelve a comprobar ambas cosas."""
+    ticket = ticket_autorizado(id_ticket, ("Solicitante", "Responsable"))
+    usuario = usuario_actual()
+    if not hist.puede_consultar(usuario):
+        abort(403)
+    try:
+        eventos = hist.historial(ticket, usuario)
+    except DBAPIError:
+        db.session.rollback()
+        abort(403)  # la base negó la consulta
+    tipo = request.args.get("tipo", "")
+    tipos_presentes = [t for t in hist.TIPOS_EVENTO if any(e.tipo == t for e in eventos)]
+    visibles = [e for e in eventos if e.tipo == tipo] if tipo in tipos_presentes else eventos
+    return render_template("ticket_historial.html", ticket=ticket, usuario=usuario,
+                           eventos=visibles, total=len(eventos), tipos=tipos_presentes,
+                           tipo=tipo if tipo in tipos_presentes else "")
 
 
 # --- HU-09: comentarios, evidencias y seguimiento -----------------------------------

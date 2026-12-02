@@ -1,3 +1,5 @@
+from sqlalchemy import text
+
 from app import create_app, db, estados as est
 from app.models import (Area, CategoriaEquipo, Equipo, Prioridad, Rol, Ticket,
                         TicketComentario, TicketParticipante, Usuario)
@@ -40,6 +42,20 @@ TICKETS = [
 ]
 
 
+def registrar_resolucion_demo(ticket, responsable):
+    """Desde el Sprint 4 (HU-10) la base exige una resolución antes de pasar a Resuelto."""
+    if not est.es_postgres():
+        return
+    est.contexto_bd(responsable)
+    db.session.execute(text(
+        "INSERT INTO ticket_resoluciones (id_ticket, id_usuario, tipo_resolucion, diagnostico,"
+        " solucion, actividades_realizadas, pruebas_realizadas, costo_mano_obra, costo_repuestos)"
+        " VALUES (:t, :u, 'Con_solucion', :d, :s, :a, :p, 120000, 45000)"),
+        {"t": ticket.id_ticket, "u": responsable.id_usuario,
+         "d": "Sensor de puerta desalineado.", "s": "Se alineó y ajustó el sensor de puerta.",
+         "a": "Inspección del tablero y del sensor.", "p": "Diez ciclos de subida y bajada sin fallas."})
+
+
 def crear_tickets_demo():
     """Tickets de demostración creados con la misma lógica que la aplicación."""
     if Ticket.query.count():
@@ -69,6 +85,8 @@ def crear_tickets_demo():
             est.cambiar_estado(ticket, "Asignado", solicitante, "Responsable asignado al registrar")
         db.session.commit()
         for destino, motivo in pasos:
+            if destino == "Resuelto":
+                registrar_resolucion_demo(ticket, responsable)
             est.cambiar_estado(ticket, destino, responsable, motivo or "")
             db.session.commit()
         if responsable and pasos:  # HU-09: comentarios de ejemplo en el seguimiento

@@ -304,3 +304,18 @@ def _proteger_comentario(mapper, connection, target):
                            ("fecha_creacion", "No se puede modificar la fecha del comentario")):
         if estado.attrs[campo].history.has_changes():
             raise ValueError(mensaje)
+
+
+# HU-11: el historial es de solo inserción. En PostgreSQL lo exigen los triggers
+# (trg_proteger_asignaciones, trg_proteger_historial_estados); estos eventos hacen
+# lo mismo en cualquier motor para que ningún código de la aplicación los altere.
+def _registro_inmutable(nombre):
+    def rechazar(mapper, connection, target):
+        raise ValueError(f"Los registros de {nombre} no pueden modificarse ni eliminarse")
+    return rechazar
+
+
+for _modelo, _nombre in ((TicketHistorialEstado, "ticket_historial_estados"),
+                         (TicketAsignacion, "ticket_asignaciones")):
+    event.listen(_modelo, "before_update", _registro_inmutable(_nombre))
+    event.listen(_modelo, "before_delete", _registro_inmutable(_nombre))

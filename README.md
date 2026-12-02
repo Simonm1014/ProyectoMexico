@@ -1,4 +1,4 @@
-# HU-01 a HU-09 — Aplicación integrada
+# HU-01 a HU-09 y HU-11 — Aplicación integrada
 
 Integra autenticación (HU-01), autorización por rol y participación en tickets (HU-02), administración de usuarios y roles (HU-03), y registro de tickets de mantenimiento (HU-05).
 
@@ -54,6 +54,37 @@ En el detalle del ticket, el panel **Seguimiento** permite agregar un comentario
 - **Seguimiento cronológico:** una sola línea de tiempo, de la más antigua a la más reciente, con comentarios y sus archivos, evidencias sueltas (las del alta), cambios de estado, asignaciones y periodos fuera de servicio.
 - **Horas:** todo se guarda en UTC (la conexión a PostgreSQL fija `timezone=UTC`, así coinciden las horas de los triggers y de la aplicación) y se muestra en la zona `APP_TIMEZONE` (por defecto `America/Bogota`; opcional en `.env`). En Windows hace falta el paquete `tzdata` (está en `requirements.txt`); sin él se muestra en UTC.
 
+## Historial del ticket (HU-11)
+
+`GET /tickets/<id>/historial` (botón **Ver historial completo** en el detalle) muestra en una tabla, de lo más antiguo a lo más reciente, todo lo que ocurrió con el ticket: registro, asignaciones y reasignaciones (de quién a quién y motivo), cambios de estado (con motivo), cambios de clasificación (tipo, prioridad, categoría), comentarios, evidencias, periodos fuera de servicio, resolución con o sin solución y nuevas atenciones relacionadas. Cada fila indica **fecha y hora** (con segundos), **acción**, **detalle** y **quién la realizó con su rol**; lo que hace el sistema solo (por ejemplo, cerrar el fuera de servicio al resolver) aparece como «Sistema». Se puede filtrar por tipo de evento.
+
+- **Almacenamiento:** no hay una tabla nueva. Cada evento ya queda en su propia tabla (`ticket_historial_estados`, `ticket_asignaciones`, `ticket_comentarios`, `ticket_evidencias`, `ticket_periodos_fuera_servicio`, `ticket_resoluciones`, `audit_log`) y la vista `vw_ticket_historial` del Sprint 4 los une. En PostgreSQL la aplicación usa `fn_historial_ticket(id)`; en SQLite (pruebas) `app/historial.py` arma el mismo historial desde los modelos.
+- **Integridad:** no existen rutas para editar o borrar eventos (la ruta solo acepta GET). En PostgreSQL los triggers rechazan UPDATE, DELETE y TRUNCATE de esas tablas, incluso con los triggers de usuario desactivados (`ENABLE ALWAYS`); en la aplicación los modelos `TicketHistorialEstado` y `TicketAsignacion` también lo rechazan.
+- **Permisos:** consultan el historial los participantes del ticket (solicitante y responsable actual) y los administradores, siempre que su rol tenga `consultar_historial_tickets`. Un ticket ajeno o inexistente responde 404, un rol sin el permiso 403 y sin sesión se redirige al login. Un responsable reasignado deja de verlo. La base vuelve a comprobarlo en `fn_historial_ticket`.
+
+Pruebas: `tests/test_hu11.py` (pytest, SQLite) y `tests/sql/test_hu11_historial.sql` dentro de la suite de la base de datos (ver abajo).
+
+## Pruebas de la base de datos (PostgreSQL)
+
+`tests/sql/` contiene una suite que ejecuta las reglas reales del esquema (triggers, permisos, vistas, seguridad por filas). Cada archivo se puede ejecutar solo o todos con `ejecutar_todo.sql`:
+
+| Archivo | Qué comprueba |
+| --- | --- |
+| `test_regresion_hu05_hu09.sql` | Registro, clasificación y asignación, estados y transiciones, comentarios y evidencias siguen funcionando con el Sprint 4 |
+| `test_hu10_resolucion_cierre.sql` | Resolución con y sin solución, quién confirma el cierre, ticket cerrado inmutable, nueva atención relacionada |
+| `test_hu11_historial.sql` | Eventos del historial, orden, autoría, que no se editen ni borren y quién puede consultarlo (también con RLS) |
+| `test_hu12_panel.sql` | Conteos del panel contra los filtros, permisos, exportación CSV coherente y segura, preventivos próximos y vencidos |
+| `test_seguridad.sql` | Auditoría sin contraseñas, bloqueo por intentos fallidos, último administrador, catálogos y privilegios del rol de la aplicación |
+
+La suite **nunca** se ejecuta sobre la base real `Mexico` (los historiales no se pueden borrar): el script crea de nuevo una base desechable `mexico_pruebas`, carga `schema.sql` y ejecuta todo. Desde la carpeta del proyecto, en PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tests\sql\ejecutar_pruebas.ps1
+# opcional: -Usuario postgres -Puerto 5432 -Servidor localhost
+```
+
+Cada prueba que pasa se muestra como `[OK]`; la primera que falla detiene la suite y muestra `FALLO: ...` con la razón.
+
 ## Consulta de tickets (HU-06)
 
 `GET /tickets/` muestra el listado de tickets que el usuario puede ver: el administrador ve todos; el solicitante y el responsable, solo aquellos donde participan. La autorización se aplica antes que los filtros, así que filtrar nunca amplía lo visible.
@@ -82,7 +113,8 @@ Solo los roles que tengan el permiso persistido `gestionar_usuarios` pueden cons
 
 1. Copia `.env.example` a `.env` y completa el usuario, contraseña y puerto de PostgreSQL. Configura también un valor aleatorio para `SECRET_KEY`. No exportes ni compartas `.env`.
 2. La URI del ejemplo ya utiliza la base `Mexico`. Si las credenciales contienen caracteres especiales, codifícalos en formato URL.
-3. Ejecuta `schema.sql` conectado a una base `Mexico` **vacía**. Es el `Proyecto_IngSoft_Sprint1-2-3.sql` del equipo sin cambios (triggers, historiales, comentarios, vistas) más un bloque final de extensiones (`tickets.categoria` de HU-07 y permisos de HU-04). No lo ejecutes sobre una base que ya tiene tablas: bórrala y créala de nuevo. Luego `python seed.py` (usuarios, equipos y tickets de demostración).
+3. Ejecuta `schema.sql` conectado a una base `Mexico` **vacía**. Contiene el `Proyecto_IngSoft_Sprint1-2-3.sql` del equipo sin cambios (triggers, historiales, comentarios, vistas), las extensiones de HU-04/HU-07, el script del **Sprint 4** (resolución y cierre, historial, panel, auditoría, seguridad por filas) y un bloque final «Extensiones del Sprint 4» con permisos que mantienen funcionando HU-05 y HU-07 y dan el historial a los solicitantes. No lo ejecutes sobre una base que ya tiene tablas: bórrala y créala de nuevo. Luego `python seed.py` (usuarios, equipos y tickets de demostración).
+   - Desde el Sprint 4 la base exige saber quién actúa (`app.usuario_id`) y, para pasar un ticket a **Resuelto**, que exista antes su resolución en `ticket_resoluciones` (HU-10).
 4. Ejecuta `seed.py` para insertar las cuentas y equipos ficticios de demostración. Es idempotente. Las cuentas usan `Clave123`; elimina o cambia esas cuentas antes de cualquier uso real.
 
 ## Ejecutar usando el entorno virtual ya establecido

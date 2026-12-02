@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "_macros.html" import codigo %}
+{% block title %}Historial {{ codigo(ticket) }}{% endblock %}
+{% block crumb %}<a href="{{ url_for('tickets.lista') }}">Tickets</a> › <a href="{{ url_for('tickets.detalle', id_ticket=ticket.id_ticket) }}">{{ codigo(ticket) }}</a> › Historial{% endblock %}
+{% block content %}
+<div class="eyebrow">HISTORIAL DEL TICKET</div>
+<div class="page-heading detail-heading">
+  <div>
+    <a class="back-link" href="{{ url_for('tickets.detalle', id_ticket=ticket.id_ticket) }}">← Volver al ticket</a>
+    <h1>{{ codigo(ticket) }} · Historial</h1>
+    <p>{{ ticket.titulo }} — qué ocurrió, quién intervino y cuándo, de lo más antiguo a lo más reciente.</p>
+  </div>
+  <div class="detail-actions"><span class="badge state large">{{ ticket.estado|estado_etiqueta }}</span></div>
+</div>
+
+<section class="panel">
+  {% if tipos %}
+  <nav class="tabs" aria-label="Filtrar por tipo de evento" style="padding:16px 20px 0">
+    <a class="tab {{ 'selected' if not tipo else '' }}" href="{{ url_for('tickets.historial', id_ticket=ticket.id_ticket) }}">Todos <span class="tab-count">{{ total }}</span></a>
+    {% for t in tipos %}
+    <a class="tab {{ 'selected' if tipo == t else '' }}" href="{{ url_for('tickets.historial', id_ticket=ticket.id_ticket, tipo=t) }}">{{ t }}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+  {% if eventos %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Fecha y hora</th><th>Evento</th><th>Acción</th><th>Detalle</th><th>Realizado por</th></tr></thead>
+      <tbody>
+        {% for e in eventos %}
+        <tr>
+          <td style="white-space:nowrap">{{ e.fecha|fecha('%d/%m/%Y %H:%M:%S') }}</td>
+          <td><span class="badge state">{{ e.tipo }}</span></td>
+          <td><strong>{{ e.accion }}</strong></td>
+          <td style="white-space:pre-wrap">{{ e.detalle or '—' }}</td>
+          <td>{% if e.usuario %}<strong>{{ e.usuario }}</strong><span class="subline">{{ e.rol }}</span>{% else %}<span class="muted-text">Sistema</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="table-footer"><span>{{ eventos|length }} de {{ total }} eventos</span></div>
+  {% else %}
+  <div class="empty-state"><span class="empty-icon">◷</span><strong>Sin eventos registrados</strong><p>Este ticket todavía no tiene actividad.</p></div>
+  {% endif %}
+</section>
+<section class="privacy-note" style="margin-top:16px"><span>♧</span><div><strong>Registro protegido</strong><p>Los eventos del historial no se pueden editar ni eliminar. Solo los ven los participantes del ticket y los administradores.</p></div></section>
+{% endblock %}

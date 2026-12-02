@@ -10,7 +10,7 @@
     <h1>{{ codigo(ticket) }}</h1>
     <p>Registrado el {{ ticket.fecha_creacion|fecha('%d/%m/%Y a las %H:%M') }} por {{ solicitantes(ticket) }}</p>
   </div>
-  <div class="detail-actions"><span class="badge state large">{{ ticket.estado|estado_etiqueta }}</span></div>
+  <div class="detail-actions">{% if puede_ver_historial %}<a class="button secondary" href="{{ url_for('tickets.historial', id_ticket=ticket.id_ticket) }}">Ver historial completo</a>{% endif %}<span class="badge state large">{{ ticket.estado|estado_etiqueta }}</span></div>
 </div>
 
 <div class="detail-layout">
