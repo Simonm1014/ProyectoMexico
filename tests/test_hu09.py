@@ -108,14 +108,14 @@ def test_comentario_de_2000_caracteres_se_acepta(client):
     assert len(comentarios(client)[0][0]) == 2000
 
 
-def test_ticket_cerrado_acepta_comentarios_de_cierre(client):
+def test_ticket_cerrado_no_acepta_cambios_ordinarios(client):
     entrar(client, "admin")
     with client.application.app_context():
         t = db.session.get(Ticket, client.application.config["T"]["t1"])
         t.estado = "Cerrado"
         db.session.commit()
     comentar(client, "Nota posterior al cierre")
-    assert comentarios(client)[0][0] == "Nota posterior al cierre"
+    assert comentarios(client) == []
 
 
 def test_el_texto_se_escapa_en_pantalla(client):

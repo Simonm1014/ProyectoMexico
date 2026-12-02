@@ -2038,7 +2038,9 @@ BEGIN
             'El creador del ticket debe ser el usuario que realiza la operación';
         END IF;
 
-        IF NOT fn_usuario_tiene_permiso(v_uid, 'crear_tickets') THEN
+        IF NOT fn_usuario_tiene_permiso(v_uid, 'crear_tickets')
+           AND (NEW.reincidencia_de_ticket_id IS NULL
+                OR NOT fn_usuario_tiene_permiso(v_uid, 'crear_atencion_relacionada')) THEN
             RAISE EXCEPTION 'El usuario no tiene permiso para crear tickets';
         END IF;
     END IF;
@@ -3232,7 +3234,14 @@ USING (fn_puede_ver_ticket_fila(id_ticket, creado_por, id_solicitante,
 DROP POLICY IF EXISTS pol_tickets_insert ON tickets;
 CREATE POLICY pol_tickets_insert ON tickets FOR INSERT
 WITH CHECK (creado_por = fn_usuario_actual()
-            AND fn_usuario_tiene_permiso(fn_usuario_actual(), 'crear_tickets'));
+            AND (
+                fn_usuario_tiene_permiso(fn_usuario_actual(), 'crear_tickets')
+                OR (
+                    reincidencia_de_ticket_id IS NOT NULL
+                    AND fn_usuario_tiene_permiso(
+                        fn_usuario_actual(), 'crear_atencion_relacionada')
+                )
+            ));
 
 DROP POLICY IF EXISTS pol_tickets_update ON tickets;
 CREATE POLICY pol_tickets_update ON tickets FOR UPDATE

@@ -9,7 +9,7 @@ import pytest
 
 from app import create_app, db
 from app.estados import calcular_tiempos
-from app.models import (Rol, Ticket, TicketHistorialEstado, TicketParticipante,
+from app.models import (Permiso, Rol, Ticket, TicketHistorialEstado, TicketParticipante,
                         TicketPeriodoFueraServicio, Usuario)
 from catalogos import crear_catalogos, crear_equipo
 
@@ -20,7 +20,15 @@ def client():
                       "SECRET_KEY": "test"})
     with app.app_context():
         db.create_all()
-        roles = {n: Rol(nombre=n) for n in ("Administrador", "Solicitante", "Responsable")}
+        permisos = {n: Permiso(nombre=n) for n in (
+            "resolver_tickets", "confirmar_cierre_tickets")}
+        roles = {
+            "Administrador": Rol(nombre="Administrador", permisos=list(permisos.values())),
+            "Solicitante": Rol(nombre="Solicitante",
+                               permisos=[permisos["confirmar_cierre_tickets"]]),
+            "Responsable": Rol(nombre="Responsable",
+                               permisos=[permisos["resolver_tickets"]]),
+        }
         db.session.add_all(roles.values())
         db.session.flush()
         users = {}
@@ -93,9 +101,18 @@ def test_flujo_completo_registra_cada_cambio(client):
     entrar(client, "responsable")
     for destino, extra in (("Asignado", {}), ("En_atencion", {}),
                            ("En_espera", {"motivo": "Espera repuesto"}),
-                           ("En_atencion", {}), ("Resuelto", {}), ("Cerrado", {})):
+                           ("En_atencion", {})):
         assert cambiar(client, "propio", destino, **extra).status_code == 302
         assert estado(client, "propio") == destino
+    tid = client.application.config["T"]["propio"]
+    assert client.post(f"/tickets/{tid}/resolver", data={
+        "tipo_resolucion": "Con_solucion", "diagnostico": "Sello desgastado",
+        "solucion": "Se cambió el sello",
+    }).status_code == 302
+    assert estado(client, "propio") == "Resuelto"
+    entrar(client, "solicitante")
+    assert client.post(f"/tickets/{tid}/cerrar", data={"confirmar": "1"}).status_code == 302
+    assert estado(client, "propio") == "Cerrado"
     pasos = [(a, n) for a, n, _ in historial(client, "propio")]
     assert pasos == [(None, "Registrado"), ("Registrado", "Asignado"),
                      ("Asignado", "En_atencion"), ("En_atencion", "En_espera"),
@@ -276,7 +293,10 @@ def test_finalizar_periodo_y_resolver_lo_cierra(client):
     assert periodos(client) == [(False, "Sin energía")]
     client.post(f"/tickets/{tid}/fuera-servicio/finalizar")  # nada abierto: sin error
     client.post(f"/tickets/{tid}/fuera-servicio/iniciar", data={"motivo": "Otra falla"})
-    cambiar(client, "propio", "Resuelto")
+    client.post(f"/tickets/{tid}/resolver", data={
+        "tipo_resolucion": "Con_solucion", "diagnostico": "Falla identificada",
+        "solucion": "Se reemplazó el componente",
+    })
     assert periodos(client) == [(False, "Sin energía"), (False, "Otra falla")]
 
 

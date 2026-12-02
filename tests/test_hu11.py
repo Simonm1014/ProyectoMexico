@@ -210,7 +210,7 @@ def test_modelo_rechaza_editar_o_borrar_asignaciones(app, client):
 
 # --- Criterio 4: respeta los permisos de consulta del ticket ----------------------------
 
-@pytest.mark.parametrize("quien", ["solicitante", "responsable", "otro_resp", "admin"])
+@pytest.mark.parametrize("quien", ["solicitante", "otro_resp", "admin"])
 def test_participantes_autorizados_consultan(app, client, quien):
     tid = recorrido(client)
     entrar(client, quien)

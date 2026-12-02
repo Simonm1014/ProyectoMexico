@@ -153,4 +153,21 @@ def _desde_modelos(ticket):
         if p.fecha_fin:
             agregar(p.fecha_fin, "Fuera de servicio", "Fin de periodo fuera de servicio",
                     None, None, p.id_periodo)
+    if ticket.resolucion:
+        r = ticket.resolucion
+        detalle = (f"Tipo: {r.tipo_resolucion} | Diagnóstico: {r.diagnostico}"
+                   + (f" | Solución: {r.solucion}" if r.solucion else "")
+                   + (f" | Acciones intentadas: {r.acciones_intentadas}"
+                      if r.acciones_intentadas else "")
+                   + (f" | Justificación: {r.justificacion}" if r.justificacion else ""))
+        agregar(r.fecha_resolucion, "Resolución", "Resolución registrada", detalle,
+                r.usuario, r.id_resolucion)
+    if ticket.reincidencia_de:
+        anterior = ticket.reincidencia_de
+        agregar(ticket.fecha_creacion, "Reincidencia", "Nueva atención relacionada",
+                f"Ticket anterior: {anterior.folio}", ticket.creador, ticket.id_ticket)
+    for relacionada in ticket.reincidencias:
+        agregar(relacionada.fecha_creacion, "Reincidencia", "Problema reincidente",
+                f"Nueva atención: {relacionada.folio}", relacionada.creador,
+                relacionada.id_ticket)
     return eventos

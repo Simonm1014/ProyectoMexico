@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from sqlalchemy import text
 
 from . import db
-from .models import TicketAsignacion, TicketHistorialEstado
+from .models import TicketAsignacion, TicketHistorialEstado, TicketResolucion
 
 ESTADOS = {
     "Registrado": "Registrado",
@@ -113,6 +113,9 @@ def validar_transicion(ticket, destino, motivo, relacionado=None):
             raise ErrorEstado("Un ticket no puede ser duplicado de sí mismo.")
         if relacionado.estado not in ACTIVOS_PARA_DUPLICAR:
             raise ErrorEstado("El ticket que continuará la atención debe seguir activo.")
+    if destino == "Resuelto" and TicketResolucion.query.filter_by(
+            id_ticket=ticket.id_ticket).first() is None:
+        raise ErrorEstado("Registra la resolución antes de marcar el ticket como resuelto.")
 
 
 def cambiar_estado(ticket, destino, usuario, motivo="", relacionado=None):

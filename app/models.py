@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import event, text
+from sqlalchemy import Computed, event, text
 from werkzeug.security import generate_password_hash, check_password_hash
 from . import db
 
@@ -156,6 +156,8 @@ class Ticket(db.Model):
     # HU-08 (Sprint 3): ticket que continúa la atención de un duplicado y motivo de cancelación.
     duplicado_de_ticket_id = db.Column(db.Integer, db.ForeignKey("tickets.id_ticket"))
     motivo_cancelacion = db.Column(db.Text)
+    # HU-10: nueva atención relacionada si el problema reaparece tras el cierre.
+    reincidencia_de_ticket_id = db.Column(db.Integer, db.ForeignKey("tickets.id_ticket"))
 
     creador = db.relationship("Usuario", foreign_keys=[creado_por])
     solicitante = db.relationship("Usuario", foreign_keys=[id_solicitante])
@@ -172,6 +174,12 @@ class Ticket(db.Model):
                                    order_by="TicketAsignacion.fecha_creacion.desc()")
     duplicado_de = db.relationship("Ticket", remote_side=[id_ticket],
                                    foreign_keys=[duplicado_de_ticket_id])
+    reincidencia_de = db.relationship(
+        "Ticket", remote_side=[id_ticket], foreign_keys=[reincidencia_de_ticket_id],
+        back_populates="reincidencias")
+    reincidencias = db.relationship(
+        "Ticket", foreign_keys=[reincidencia_de_ticket_id], back_populates="reincidencia_de")
+    resolucion = db.relationship("TicketResolucion", back_populates="ticket", uselist=False)
     historial = db.relationship("TicketHistorialEstado", back_populates="ticket",
                                 foreign_keys="TicketHistorialEstado.id_ticket",
                                 order_by="TicketHistorialEstado.fecha_cambio, "
@@ -182,6 +190,35 @@ class Ticket(db.Model):
     periodos_fuera_servicio = db.relationship(
         "TicketPeriodoFueraServicio", back_populates="ticket",
         order_by="TicketPeriodoFueraServicio.fecha_inicio")
+
+
+class TicketResolucion(db.Model):
+    """Resolución inmutable, con o sin solución (HU-10)."""
+    __tablename__ = "ticket_resoluciones"
+
+    id_resolucion = db.Column(db.BigInteger().with_variant(db.Integer, "sqlite"),
+                              primary_key=True)
+    id_ticket = db.Column(db.Integer, db.ForeignKey("tickets.id_ticket"),
+                          nullable=False, unique=True)
+    id_usuario = db.Column(db.Integer, db.ForeignKey("usuarios.id_usuario"), nullable=False)
+    tipo_resolucion = db.Column(db.String(20), nullable=False)
+    diagnostico = db.Column(db.Text, nullable=False)
+    solucion = db.Column(db.Text)
+    actividades_realizadas = db.Column(db.Text)
+    pruebas_realizadas = db.Column(db.Text)
+    acciones_intentadas = db.Column(db.Text)
+    justificacion = db.Column(db.Text)
+    costo_mano_obra = db.Column(db.Numeric(12, 2), nullable=False, default=0)
+    costo_repuestos = db.Column(db.Numeric(12, 2), nullable=False, default=0)
+    costo_total = db.Column(
+        db.Numeric(12, 2),
+        Computed("costo_mano_obra + costo_repuestos", persisted=True),
+    )
+    fecha_resolucion = db.Column(db.DateTime, nullable=False, default=_ahora)
+
+    ticket = db.relationship("Ticket", back_populates="resolucion")
+    usuario = db.relationship("Usuario")
+    evidencias = db.relationship("TicketEvidencia", back_populates="resolucion")
 
 
 class TicketEvidencia(db.Model):
@@ -195,6 +232,9 @@ class TicketEvidencia(db.Model):
     # HU-09: comentario al que se adjuntó el archivo (opcional).
     id_comentario = db.Column(db.BigInteger().with_variant(db.Integer, "sqlite"),
                               db.ForeignKey("ticket_comentarios.id_comentario"))
+    id_resolucion = db.Column(
+        db.BigInteger().with_variant(db.Integer, "sqlite"),
+        db.ForeignKey("ticket_resoluciones.id_resolucion"))
     nombre_archivo = db.Column(db.String(255), nullable=False)
     ruta_archivo = db.Column(db.String(500), nullable=False)
     tipo_mime = db.Column(db.String(100))
@@ -204,6 +244,7 @@ class TicketEvidencia(db.Model):
     ticket = db.relationship("Ticket", back_populates="evidencias")
     usuario = db.relationship("Usuario")
     comentario = db.relationship("TicketComentario", back_populates="evidencias")
+    resolucion = db.relationship("TicketResolucion", back_populates="evidencias")
 
 
 class TicketParticipante(db.Model):
@@ -315,7 +356,17 @@ def _registro_inmutable(nombre):
     return rechazar
 
 
+def _proteger_resolucion(mapper, connection, target):
+    estado = db.inspect(target)
+    if any(estado.attrs[columna.key].history.has_changes()
+           for columna in TicketResolucion.__table__.columns):
+        raise ValueError("Los registros de ticket_resoluciones no pueden modificarse")
+
+
 for _modelo, _nombre in ((TicketHistorialEstado, "ticket_historial_estados"),
                          (TicketAsignacion, "ticket_asignaciones")):
     event.listen(_modelo, "before_update", _registro_inmutable(_nombre))
     event.listen(_modelo, "before_delete", _registro_inmutable(_nombre))
+
+event.listen(TicketResolucion, "before_update", _proteger_resolucion)
+event.listen(TicketResolucion, "before_delete", _registro_inmutable("ticket_resoluciones"))

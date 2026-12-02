@@ -1,4 +1,4 @@
-# HU-01 a HU-09 y HU-11 — Aplicación integrada
+# HU-01 a HU-11 — Aplicación integrada
 
 Integra autenticación (HU-01), autorización por rol y participación en tickets (HU-02), administración de usuarios y roles (HU-03), y registro de tickets de mantenimiento (HU-05).
 
@@ -37,7 +37,7 @@ Estados: Registrado, Asignado, En atención, En espera, Resuelto, Cerrado, Dupli
 - En atención ⇄ En espera; ambos → Resuelto, Cancelado, Duplicado
 - Resuelto → Cerrado. Cerrado, Duplicado y Cancelado son finales.
 
-Reglas: para pasar a Asignado o posteriores el ticket necesita responsable; En espera, Cancelado y Duplicado exigen motivo (hasta 2000 caracteres); Duplicado exige el folio (o id) de otro ticket activo al que el usuario tenga acceso, y Cancelado guarda `motivo_cancelacion`. Un ticket creado con responsable (HU-05) o al que se le asigna uno (HU-07) pasa de Registrado a Asignado. Un ticket cerrado, cancelado o duplicado ya no se reasigna.
+Reglas: para pasar a Asignado o posteriores el ticket necesita responsable; En espera, Cancelado y Duplicado exigen motivo (hasta 2000 caracteres); Duplicado exige el folio (o id) de otro ticket activo al que el usuario tenga acceso, y Cancelado guarda `motivo_cancelacion`. La transición a Resuelto se hace únicamente mediante el formulario HU-10; el cierre requiere la confirmación del solicitante o administrador. Un ticket creado con responsable (HU-05) o al que se le asigna uno (HU-07) pasa de Registrado a Asignado. Un ticket cerrado, cancelado o duplicado ya no se reasigna.
 
 Quién: administrador o responsable del ticket (`POST /tickets/<id>/estado`). El solicitante recibe 403 y un responsable ajeno 404.
 
@@ -47,19 +47,35 @@ Cómo se aplica en PostgreSQL: la aplicación valida primero (mensajes claros) y
 
 ## Comentarios y evidencias (HU-09)
 
-En el detalle del ticket, el panel **Seguimiento** permite agregar un comentario (obligatorio, hasta 2000 caracteres, el texto se escapa al mostrarlo) con una evidencia opcional (JPG, PNG o PDF, máximo 10 MB). Pueden comentar el solicitante y el responsable del ticket y los administradores; un usuario ajeno recibe 404 y sin sesión se redirige al login. Se permite comentar también en tickets cerrados, para dejar notas posteriores.
+En el detalle del ticket, el panel **Seguimiento** permite agregar un comentario (obligatorio, hasta 2000 caracteres, el texto se escapa al mostrarlo) con una evidencia opcional (JPG, PNG o PDF, máximo 10 MB). Pueden comentar el solicitante y el responsable del ticket y los administradores; un usuario ajeno recibe 404 y sin sesión se redirige al login. Los estados finales no aceptan comentarios ni otros cambios ordinarios.
 
 - **Autor y fecha:** salen de la sesión y del servidor, nunca del formulario. No existen rutas para editar o borrar comentarios; además el trigger `trg_proteger_comentario` (PostgreSQL) y el modelo (`TicketComentario`) rechazan cambiar autor, fecha o ticket y borrar.
 - **Evidencias:** se validan extensión, firma del contenido, nombre y tamaño (10 MB exactos se aceptan). Si el archivo es inválido no se guarda ni el comentario. Los archivos se guardan fuera de `static/` con nombre aleatorio y se descargan por `GET /tickets/<id>/evidencias/<id>`, que comprueba los permisos del ticket (la evidencia no se puede pedir desde otro ticket).
 - **Seguimiento cronológico:** una sola línea de tiempo, de la más antigua a la más reciente, con comentarios y sus archivos, evidencias sueltas (las del alta), cambios de estado, asignaciones y periodos fuera de servicio.
 - **Horas:** todo se guarda en UTC (la conexión a PostgreSQL fija `timezone=UTC`, así coinciden las horas de los triggers y de la aplicación) y se muestra en la zona `APP_TIMEZONE` (por defecto `America/Bogota`; opcional en `.env`). En Windows hace falta el paquete `tzdata` (está en `requirements.txt`); sin él se muestra en UTC.
 
+## Resolución, cierre y reincidencia (HU-10)
+
+- El responsable asignado o un administrador registra la resolución desde el detalle cuando el ticket está **En atención** o **En espera**. Se exige diagnóstico y, si fue **Con solución**, la solución aplicada; si fue **Sin solución**, las acciones intentadas y una justificación. Actividades, pruebas, costos y evidencia JPG/PNG/PDF de hasta 10 MB son opcionales. La resolución y el cambio a **Resuelto** se guardan en una sola transacción; cada ticket admite una sola resolución, que no se edita ni se elimina.
+- El solicitante (o un administrador) confirma explícitamente el cierre de un ticket resuelto. Después del cierre, el ticket es inmutable: no se puede cambiar su estado, clasificación, comentarios ni seguimiento.
+- Si el problema reaparece, un solicitante, responsable o administrador autorizado crea una atención nueva desde el ticket cerrado. La nueva atención recibe otro folio, conserva el equipo y se relaciona con el ticket anterior; no lo reabre. La nueva solicitud puede asignarse a un responsable activo y conserva la prioridad y clasificación anterior cuando siguen disponibles.
+- Rutas: `POST /tickets/<id>/resolver`, `POST /tickets/<id>/cerrar` y `GET/POST /tickets/<id>/reincidencia`. Formularios, rutas, permisos persistidos y PostgreSQL (triggers/RLS) validan estos cambios.
+- `schema.sql` y `migrations/hu10_reincidencia_permisos.sql` permiten usar `crear_atencion_relacionada` para una reincidencia sin otorgar el permiso general `crear_tickets`; el origen cerrado, el equipo y la participación se comprueban por separado. La migración es idempotente y se puede aplicar a una base que ya cargó el Sprint 4:
+
+  ```powershell
+  psql -U postgres -h localhost -d mexico -f .\migrations\hu10_reincidencia_permisos.sql
+  ```
+
+  No vuelvas a cargar el esquema completo sobre una base existente.
+
+Pruebas de aplicación: `tests/test_hu10.py`.
+
 ## Historial del ticket (HU-11)
 
 `GET /tickets/<id>/historial` (botón **Ver historial completo** en el detalle) muestra en una tabla, de lo más antiguo a lo más reciente, todo lo que ocurrió con el ticket: registro, asignaciones y reasignaciones (de quién a quién y motivo), cambios de estado (con motivo), cambios de clasificación (tipo, prioridad, categoría), comentarios, evidencias, periodos fuera de servicio, resolución con o sin solución y nuevas atenciones relacionadas. Cada fila indica **fecha y hora** (con segundos), **acción**, **detalle** y **quién la realizó con su rol**; lo que hace el sistema solo (por ejemplo, cerrar el fuera de servicio al resolver) aparece como «Sistema». Se puede filtrar por tipo de evento.
 
 - **Almacenamiento:** no hay una tabla nueva. Cada evento ya queda en su propia tabla (`ticket_historial_estados`, `ticket_asignaciones`, `ticket_comentarios`, `ticket_evidencias`, `ticket_periodos_fuera_servicio`, `ticket_resoluciones`, `audit_log`) y la vista `vw_ticket_historial` del Sprint 4 los une. En PostgreSQL la aplicación usa `fn_historial_ticket(id)`; en SQLite (pruebas) `app/historial.py` arma el mismo historial desde los modelos.
-- **Integridad:** no existen rutas para editar o borrar eventos (la ruta solo acepta GET). En PostgreSQL los triggers rechazan UPDATE, DELETE y TRUNCATE de esas tablas, incluso con los triggers de usuario desactivados (`ENABLE ALWAYS`); en la aplicación los modelos `TicketHistorialEstado` y `TicketAsignacion` también lo rechazan.
+- **Integridad:** no existen rutas para editar o borrar eventos (la ruta solo acepta GET). En PostgreSQL los triggers rechazan UPDATE, DELETE y TRUNCATE de esas tablas, incluso con los triggers de usuario desactivados (`ENABLE ALWAYS`); en la aplicación los modelos `TicketHistorialEstado`, `TicketAsignacion` y `TicketResolucion` también lo rechazan.
 - **Permisos:** consultan el historial los participantes del ticket (solicitante y responsable actual) y los administradores, siempre que su rol tenga `consultar_historial_tickets`. Un ticket ajeno o inexistente responde 404, un rol sin el permiso 403 y sin sesión se redirige al login. Un responsable reasignado deja de verlo. La base vuelve a comprobarlo en `fn_historial_ticket`.
 
 Pruebas: `tests/test_hu11.py` (pytest, SQLite) y `tests/sql/test_hu11_historial.sql` dentro de la suite de la base de datos (ver abajo).
@@ -104,6 +120,8 @@ Pruebas: `tests/test_hu06.py` (consulta autorizada y no autorizada, folio, filtr
 | Solicitante | Tickets donde participa como solicitante | Sí; asigna un responsable activo | No |
 | Responsable | Tickets donde está asignado | No | Solo tickets asignados |
 | Administrador | Todos los tickets | Sí | Todos los tickets |
+
+Para HU-10, el responsable asignado registra resoluciones; el solicitante o administrador confirma el cierre; solicitantes, responsables y administradores autorizados pueden crear una nueva atención relacionada.
 
 El servidor valida sesión, rol y participación en cada ruta. Los tickets ajenos responden 404 para ocultar su existencia; el rol sin permiso recibe 403. Los cambios no se guardan antes de superar las comprobaciones.
 

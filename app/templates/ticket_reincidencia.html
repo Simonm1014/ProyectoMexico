@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_macros.html" import codigo %}
+{% block title %}Nueva atención relacionada{% endblock %}
+{% block crumb %}<a href="{{ url_for('tickets.lista') }}">Tickets</a> › <a href="{{ url_for('tickets.detalle', id_ticket=anterior.id_ticket) }}">{{ codigo(anterior) }}</a> › Nueva atención{% endblock %}
+{% block content %}
+<div class="eyebrow">REINCIDENCIA</div>
+<div class="page-heading">
+  <div>
+    <h1>Registrar nueva atención</h1>
+    <p>El ticket cerrado {{ codigo(anterior) }} no se reabre ni se modifica. Esta solicitud tendrá su propio folio.</p>
+  </div>
+  <a href="{{ url_for('tickets.detalle', id_ticket=anterior.id_ticket) }}" class="button secondary">Cancelar</a>
+</div>
+
+<form class="form-layout" method="post" novalidate>
+  <section class="panel form-panel">
+    <div class="section-title"><span class="step">1</span><div><h2>Problema que reapareció</h2><p>El equipo y la clasificación se conservan de la atención anterior.</p></div></div>
+    <div class="equipment-summary">
+      <span class="equipment-icon">▦</span>
+      <div><small>EQUIPO AFECTADO</small><strong>{{ anterior.equipo.codigo }} · {{ anterior.equipo.nombre }}</strong>
+        <span>{{ anterior.equipo.area.nombre }}{% if anterior.equipo.ubicacion %} — {{ anterior.equipo.ubicacion }}{% endif %}</span></div>
+    </div>
+    <div class="form-grid" style="margin-top:16px">
+      <label class="span-2"><span class="field-label">Asunto <b>*</b></span>
+        <input name="titulo" maxlength="150" required value="{{ request.form.get('titulo', '') }}"></label>
+      <label class="span-2"><span class="field-label">Descripción de la reincidencia <b>*</b></span>
+        <textarea name="descripcion" maxlength="5000" rows="5" required>{{ request.form.get('descripcion', '') }}</textarea></label>
+      <label><span class="field-label">Prioridad <b>*</b></span>
+        <select name="prioridad_id" required>
+          <option value="">Selecciona</option>
+          {% for p in prioridades %}<option value="{{ p.id_prioridad }}" {% if request.form.get('prioridad_id', prioridad_inicial|string) == p.id_prioridad|string %}selected{% endif %}>{{ p.nombre }}</option>{% endfor %}
+        </select></label>
+      <label><span class="field-label">Responsable <b>*</b></span>
+        <select name="responsable_id" required>
+          <option value="">Selecciona</option>
+          {% for r in responsables %}<option value="{{ r.id_usuario }}" {% if request.form.get('responsable_id', responsable_inicial|string) == r.id_usuario|string %}selected{% endif %}>{{ r.nombre }} {{ r.apellido }}</option>{% endfor %}
+        </select></label>
+    </div>
+    <p class="hint" style="margin-top:14px">La categoría y el tipo de solicitud se heredan cuando siguen activos. Solicitante y fecha de registro salen de tu sesión y del servidor.</p>
+  </section>
+  <div class="form-actions"><a href="{{ url_for('tickets.detalle', id_ticket=anterior.id_ticket) }}" class="button secondary">Cancelar</a><button type="submit" class="button primary">Crear atención relacionada</button></div>
+</form>
+{% endblock %}

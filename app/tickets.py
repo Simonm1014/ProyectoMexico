@@ -1,4 +1,5 @@
 import os
+from decimal import Decimal, InvalidOperation
 from functools import wraps
 from pathlib import Path
 from uuid import uuid4
@@ -13,7 +14,8 @@ from . import db, estados as est, historial as hist
 from .auth import login_required
 from .paginacion import paginar
 from .models import (Equipo, Prioridad, Rol, Ticket, TicketComentario, TicketEvidencia,
-                     TicketParticipante, TicketPeriodoFueraServicio, TipoSolicitud, Usuario)
+                     TicketParticipante, TicketPeriodoFueraServicio, TicketResolucion,
+                     TipoSolicitud, Usuario)
 
 bp = Blueprint("tickets", __name__, url_prefix="/tickets")
 ESTADOS = tuple(est.ESTADOS)  # Registrado, Asignado, En_atencion, ... (HU-08)
@@ -80,6 +82,11 @@ def responsables_activos():
     return Usuario.query.join(Rol).filter(
         Rol.nombre == "Responsable", Usuario.estado.is_(True)
     ).order_by(Usuario.apellido, Usuario.nombre).all()
+
+
+def _tiene_permiso(usuario, nombre):
+    return (usuario.rol.nombre == "Administrador"
+            or any(permiso.nombre == nombre for permiso in usuario.rol.permisos))
 
 
 def usuarios_activos():
@@ -235,7 +242,8 @@ def leer_evidencia(archivo):
     return None, (contenido, nombre, mime)
 
 
-def guardar_evidencia(ticket, usuario, contenido, nombre_original, tipo_mime, comentario=None):
+def guardar_evidencia(ticket, usuario, contenido, nombre_original, tipo_mime, comentario=None,
+                      resolucion=None):
     """Guarda el archivo fuera de static/ con nombre aleatorio y agrega su registro.
 
     Devuelve la ruta en disco para poder borrarla si la transacción falla."""
@@ -244,7 +252,8 @@ def guardar_evidencia(ticket, usuario, contenido, nombre_original, tipo_mime, co
     ruta.parent.mkdir(parents=True, exist_ok=True)
     ruta.write_bytes(contenido)
     db.session.add(TicketEvidencia(
-        ticket=ticket, comentario=comentario, id_usuario=usuario.id_usuario,
+        ticket=ticket, comentario=comentario, resolucion=resolucion,
+        id_usuario=usuario.id_usuario,
         nombre_archivo=nombre_original, ruta_archivo=nombre_guardado,
         tipo_mime=tipo_mime, tamano_bytes=len(contenido), fecha_subida=est.ahora(),
     ))
@@ -335,8 +344,28 @@ def detalle(id_ticket):
     participante = TicketParticipante.query.filter_by(
         id_ticket=id_ticket, id_usuario=usuario.id_usuario
     ).first()
-    puede_gestionar = usuario.rol.nombre == "Administrador" or (
+    puede_gestionar = (usuario.rol.nombre == "Administrador" or (
         participante and participante.tipo_participacion == "Responsable"
+    )) and ticket.estado not in (*est.TERMINALES, "Resuelto")
+    puede_resolver = (
+        ticket.estado in ("En_atencion", "En_espera")
+        and ticket.resolucion is None
+        and _tiene_permiso(usuario, "resolver_tickets")
+        and (usuario.rol.nombre == "Administrador"
+             or (usuario.rol.nombre == "Responsable"
+                 and ticket.id_responsable == usuario.id_usuario))
+    )
+    puede_cerrar = (
+        ticket.estado == "Resuelto"
+        and _tiene_permiso(usuario, "confirmar_cierre_tickets")
+        and (usuario.rol.nombre == "Administrador"
+             or (usuario.rol.nombre == "Solicitante"
+                 and usuario.id_usuario in (ticket.id_solicitante, ticket.creado_por)))
+    )
+    puede_crear_reincidencia = (
+        ticket.estado == "Cerrado"
+        and usuario.rol.nombre in ("Administrador", "Solicitante", "Responsable")
+        and _tiene_permiso(usuario, "crear_atencion_relacionada")
     )
     puede_clasificar = (usuario.rol.nombre in ("Administrador", "Responsable")
                         and ticket.estado not in est.TERMINALES)
@@ -347,10 +376,13 @@ def detalle(id_ticket):
         puede_clasificar=puede_clasificar, responsables=responsables_activos(),
         categorias=CATEGORIAS, tipos_solicitud=tipos_activos(),
         responsable_actual=responsable_actual(ticket),
-        transiciones=[(e, est.etiqueta(e)) for e in est.transiciones_disponibles(ticket)],
+        transiciones=[(e, est.etiqueta(e)) for e in est.transiciones_disponibles(ticket)
+                      if e not in ("Resuelto", "Cerrado")],
         tiempos=est.calcular_tiempos(ticket.historial, ticket.periodos_fuera_servicio,
                                      ticket.estado),
         periodo_abierto=periodo_abierto, usuario=usuario, seguimiento=seguimiento(ticket),
+        puede_resolver=puede_resolver, puede_cerrar=puede_cerrar,
+        puede_crear_reincidencia=puede_crear_reincidencia,
         puede_ver_historial=hist.puede_consultar(usuario))
 
 
@@ -425,6 +457,9 @@ def agregar_comentario(id_ticket):
     # Solicitante, responsable o administrador; un ticket ajeno responde 404.
     ticket = ticket_autorizado(id_ticket, ("Solicitante", "Responsable"))
     usuario = usuario_actual()
+    if ticket.estado in est.TERMINALES:
+        flash("El ticket está cerrado o en un estado final; no admite comentarios.")
+        return redirect(url_for("tickets.detalle", id_ticket=id_ticket) + "#seguimiento")
     texto = request.form.get("comentario", "").strip()
     error = None
     if not texto:
@@ -541,6 +576,219 @@ def _confirmar():
         return False
 
 
+def _leer_costo(valor, etiqueta):
+    valor = (valor or "").strip()
+    if not valor:
+        return Decimal("0.00"), None
+    try:
+        costo = Decimal(valor)
+    except InvalidOperation:
+        return None, f"El costo de {etiqueta} debe ser un número válido."
+    if not costo.is_finite() or costo < 0:
+        return None, f"El costo de {etiqueta} debe ser un número no negativo."
+    if costo > Decimal("9999999999.99") or costo.as_tuple().exponent < -2:
+        return None, f"El costo de {etiqueta} admite hasta dos decimales."
+    return costo, None
+
+
+@bp.route("/<int:id_ticket>/resolver", methods=["POST"])
+@roles_requeridos("Responsable", "Administrador")
+def resolver(id_ticket):
+    ticket = ticket_autorizado(id_ticket, ("Responsable",))
+    usuario = usuario_actual()
+    if not _tiene_permiso(usuario, "resolver_tickets"):
+        abort(403)
+    tipo = request.form.get("tipo_resolucion", "").strip()
+    diagnostico = request.form.get("diagnostico", "").strip()
+    solucion = request.form.get("solucion", "").strip()
+    actividades = request.form.get("actividades_realizadas", "").strip()
+    pruebas = request.form.get("pruebas_realizadas", "").strip()
+    acciones = request.form.get("acciones_intentadas", "").strip()
+    justificacion = request.form.get("justificacion", "").strip()
+    costo_mano, error_mano = _leer_costo(request.form.get("costo_mano_obra"),
+                                         "mano de obra")
+    costo_repuestos, error_repuestos = _leer_costo(request.form.get("costo_repuestos"),
+                                                   "repuestos")
+
+    errores = []
+    if ticket.estado not in ("En_atencion", "En_espera"):
+        errores.append("Solo se puede resolver un ticket en atención o en espera.")
+    if ticket.resolucion:
+        errores.append("Este ticket ya tiene una resolución registrada.")
+    if usuario.rol.nombre != "Administrador" and ticket.id_responsable != usuario.id_usuario:
+        errores.append("Solo el responsable asignado puede resolver este ticket.")
+    if tipo not in ("Con_solucion", "Sin_solucion"):
+        errores.append("Selecciona si la resolución fue con o sin solución.")
+    if not diagnostico:
+        errores.append("Describe el diagnóstico.")
+    if tipo == "Con_solucion" and not solucion:
+        errores.append("Describe la solución aplicada.")
+    if tipo == "Sin_solucion":
+        if not acciones:
+            errores.append("Describe las acciones que se intentaron.")
+        if not justificacion:
+            errores.append("Justifica por qué no fue posible solucionar el problema.")
+    if error_mano:
+        errores.append(error_mano)
+    if error_repuestos:
+        errores.append(error_repuestos)
+    if (costo_mano is not None and costo_repuestos is not None
+            and costo_mano + costo_repuestos > Decimal("9999999999.99")):
+        errores.append("El costo total no puede superar 9,999,999,999.99.")
+    error_archivo, archivo = leer_evidencia(request.files.get("evidencia"))
+    if error_archivo:
+        errores.append(error_archivo)
+    if errores:
+        for mensaje in errores:
+            flash(mensaje)
+        return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
+
+    resolucion = TicketResolucion(
+        ticket=ticket, usuario=usuario, tipo_resolucion=tipo,
+        diagnostico=diagnostico, solucion=solucion or None,
+        actividades_realizadas=actividades or None, pruebas_realizadas=pruebas or None,
+        acciones_intentadas=acciones or None, justificacion=justificacion or None,
+        costo_mano_obra=costo_mano, costo_repuestos=costo_repuestos,
+        fecha_resolucion=est.ahora(),
+    )
+    est.contexto_bd(usuario)
+    ruta_evidencia = None
+    try:
+        db.session.add(resolucion)
+        db.session.flush()
+        est.cambiar_estado(ticket, "Resuelto", usuario, "Resolución registrada")
+        if archivo:
+            contenido, nombre, tipo_mime = archivo
+            ruta_evidencia = guardar_evidencia(
+                ticket, usuario, contenido, nombre, tipo_mime, resolucion=resolucion)
+        db.session.commit()
+    except (est.ErrorEstado, SQLAlchemyError) as error:
+        db.session.rollback()
+        if ruta_evidencia:
+            os.remove(ruta_evidencia)
+        flash(str(error) if isinstance(error, est.ErrorEstado) else est.mensaje_bd(error))
+        return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
+    flash("Resolución registrada; el ticket quedó pendiente de confirmación de cierre.")
+    return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
+
+
+@bp.route("/<int:id_ticket>/cerrar", methods=["POST"])
+@roles_requeridos("Solicitante", "Administrador")
+def cerrar(id_ticket):
+    ticket = ticket_autorizado(id_ticket, ("Solicitante", "Responsable"))
+    usuario = usuario_actual()
+    if not _tiene_permiso(usuario, "confirmar_cierre_tickets"):
+        abort(403)
+    if (ticket.estado != "Resuelto" or ticket.resolucion is None
+            or (usuario.rol.nombre != "Administrador"
+                and usuario.id_usuario not in (ticket.id_solicitante, ticket.creado_por))):
+        abort(403)
+    if request.form.get("confirmar") != "1":
+        flash("Confirma explícitamente el cierre del ticket.")
+        return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
+    try:
+        est.cambiar_estado(ticket, "Cerrado", usuario, "Cierre confirmado")
+    except est.ErrorEstado as error:
+        db.session.rollback()
+        flash(str(error))
+        return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
+    if _confirmar():
+        flash("Cierre confirmado. El ticket quedó protegido contra cambios ordinarios.")
+    return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
+
+
+@bp.route("/<int:id_ticket>/reincidencia", methods=["GET", "POST"])
+@roles_requeridos("Solicitante", "Responsable", "Administrador")
+def crear_reincidencia(id_ticket):
+    anterior = ticket_autorizado(id_ticket, ("Solicitante", "Responsable"))
+    usuario = usuario_actual()
+    if not _tiene_permiso(usuario, "crear_atencion_relacionada"):
+        abort(403)
+    if anterior.estado != "Cerrado":
+        flash("Solo se puede crear una atención relacionada a partir de un ticket cerrado.")
+        return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
+
+    prioridades = prioridades_activas()
+    responsables = responsables_activos()
+    responsables_form = ([usuario] if usuario.rol.nombre == "Responsable"
+                         and usuario.estado else responsables)
+    prioridad_inicial = (anterior.id_prioridad if any(
+        p.id_prioridad == anterior.id_prioridad for p in prioridades) else None)
+    responsable_inicial = (
+        usuario.id_usuario if usuario.rol.nombre == "Responsable"
+        else (anterior.id_responsable if any(
+            r.id_usuario == anterior.id_responsable for r in responsables) else None)
+    )
+
+    def formulario(codigo=200):
+        return render_template(
+            "ticket_reincidencia.html", anterior=anterior, usuario=usuario,
+            prioridades=prioridades, responsables=responsables_form,
+            prioridad_inicial=prioridad_inicial, responsable_inicial=responsable_inicial,
+        ), codigo
+
+    if request.method == "POST":
+        titulo = request.form.get("titulo", "").strip()
+        descripcion = request.form.get("descripcion", "").strip()
+        prioridad = db.session.get(Prioridad, _entero(request.form.get("prioridad_id")) or 0)
+        responsable = db.session.get(
+            Usuario, _entero(request.form.get("responsable_id")) or 0)
+        errores = []
+        if not titulo or len(titulo) > 150:
+            errores.append("Ingresa un título de hasta 150 caracteres.")
+        if not descripcion or len(descripcion) > 5000:
+            errores.append("Describe la situación en hasta 5000 caracteres.")
+        if not anterior.equipo or not anterior.equipo.estado:
+            errores.append("El equipo del ticket anterior ya no está activo.")
+        if not prioridad or not prioridad.estado:
+            errores.append("Selecciona una prioridad activa.")
+        if (not responsable or not responsable.estado
+                or responsable.rol.nombre != "Responsable"):
+            errores.append("Selecciona un responsable activo.")
+        if (usuario.rol.nombre == "Responsable"
+                and responsable and responsable.id_usuario != usuario.id_usuario):
+            errores.append("Como responsable, la nueva atención debe asignarse a tu cuenta.")
+        if errores:
+            for mensaje in errores:
+                flash(mensaje)
+            return formulario(400)
+
+        solicitante_nuevo = (anterior.solicitante
+                             if anterior.solicitante and anterior.solicitante.estado
+                             else usuario)
+        nueva = Ticket(
+            titulo=titulo, descripcion=descripcion, equipo=anterior.equipo,
+            creador=usuario, solicitante=solicitante_nuevo, detectado_por=usuario,
+            responsable=responsable, prioridad=prioridad,
+            tipo=(anterior.tipo if anterior.tipo and anterior.tipo.estado else None),
+            categoria=anterior.categoria, reincidencia_de=anterior,
+        )
+        try:
+            est.contexto_bd(usuario)
+            db.session.add(nueva)
+            db.session.flush()
+            db.session.add_all([
+                TicketParticipante(id_ticket=nueva.id_ticket,
+                                   id_usuario=solicitante_nuevo.id_usuario,
+                                   tipo_participacion="Solicitante"),
+                TicketParticipante(id_ticket=nueva.id_ticket,
+                                   id_usuario=responsable.id_usuario,
+                                   tipo_participacion="Responsable"),
+            ])
+            est.registrar_estado_inicial(nueva, usuario)
+            est.registrar_asignacion(nueva, responsable, None, usuario, None)
+            est.cambiar_estado(nueva, "Asignado", usuario,
+                               "Responsable asignado al registrar")
+            db.session.commit()
+            flash(f"Nueva atención relacionada creada: {nueva.folio}.")
+            return redirect(url_for("tickets.detalle", id_ticket=nueva.id_ticket))
+        except (est.ErrorEstado, SQLAlchemyError) as error:
+            db.session.rollback()
+            flash(str(error) if isinstance(error, est.ErrorEstado) else est.mensaje_bd(error))
+            return formulario(400)
+    return formulario()
+
+
 @bp.route("/<int:id_ticket>/evidencias/<int:id_evidencia>")
 @login_required
 def descargar_evidencia(id_ticket, id_evidencia):
@@ -586,6 +834,9 @@ def actualizar_estado(id_ticket):
     destino = request.form.get("estado", "")
     if destino not in est.ESTADOS:
         abort(400)
+    if destino in ("Resuelto", "Cerrado"):
+        flash("Usa el formulario de resolución o la confirmación de cierre correspondiente.")
+        return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
     motivo = request.form.get("motivo", "").strip()
     relacionado = None
     if destino == "Duplicado":
@@ -632,7 +883,10 @@ def iniciar_fuera_servicio(id_ticket):
 @bp.route("/<int:id_ticket>/fuera-servicio/finalizar", methods=["POST"])
 @roles_requeridos("Responsable", "Administrador")
 def finalizar_fuera_servicio(id_ticket):
-    ticket = ticket_autorizado(id_ticket, ("Responsable",))
+    ticket =     ticket = ticket_autorizado(id_ticket, ("Responsable",))
+    if ticket.estado in est.TERMINALES:
+        flash("El ticket está en un estado final y no admite cambios.")
+        return redirect(url_for("tickets.detalle", id_ticket=id_ticket))
     periodo = next((p for p in ticket.periodos_fuera_servicio if p.fecha_fin is None), None)
     if periodo is None:
         flash("No existe un periodo fuera de servicio abierto.")

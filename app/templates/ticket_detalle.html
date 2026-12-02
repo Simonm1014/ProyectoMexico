@@ -43,6 +43,7 @@
 
     <section class="panel detail-panel" id="seguimiento">
       <div class="panel-heading"><div><h2>Seguimiento</h2><p>Comentarios, evidencias y cambios del ticket en orden cronológico</p></div></div>
+      {% if ticket.estado not in ('Cerrado', 'Duplicado', 'Cancelado') %}
       <form method="post" enctype="multipart/form-data" action="{{ url_for('tickets.agregar_comentario', id_ticket=ticket.id_ticket) }}" style="margin-top:16px">
         <div class="form-grid">
           <label class="span-2"><span class="field-label">Nuevo comentario <b>*</b></span>
@@ -53,6 +54,9 @@
         </div>
         <div class="form-actions" style="margin-top:16px"><button class="button primary" type="submit">Agregar comentario</button></div>
       </form>
+      {% else %}
+      <p class="muted-text" style="margin-top:14px">El ticket está en un estado final y no admite nuevos comentarios.</p>
+      {% endif %}
       {% if seguimiento %}
       <ol class="timeline">
         {% for e in seguimiento %}
@@ -98,8 +102,88 @@
     </section>
     {% endif %}
 
+    {% if ticket.resolucion %}
+    <section class="panel detail-panel">
+      <div class="panel-heading"><div><h2>Resolución</h2><p>Registrada el {{ ticket.resolucion.fecha_resolucion|fecha('%d/%m/%Y %H:%M') }} por {{ ticket.resolucion.usuario.nombre }} {{ ticket.resolucion.usuario.apellido }}</p></div></div>
+      <dl class="info-list" style="margin-top:14px">
+        <div><dt>Resultado</dt><dd>{{ 'Con solución' if ticket.resolucion.tipo_resolucion == 'Con_solucion' else 'Sin solución' }}</dd></div>
+        <div><dt>Diagnóstico</dt><dd>{{ ticket.resolucion.diagnostico }}</dd></div>
+        {% if ticket.resolucion.solucion %}<div><dt>Solución</dt><dd>{{ ticket.resolucion.solucion }}</dd></div>{% endif %}
+        {% if ticket.resolucion.actividades_realizadas %}<div><dt>Actividades realizadas</dt><dd>{{ ticket.resolucion.actividades_realizadas }}</dd></div>{% endif %}
+        {% if ticket.resolucion.pruebas_realizadas %}<div><dt>Pruebas realizadas</dt><dd>{{ ticket.resolucion.pruebas_realizadas }}</dd></div>{% endif %}
+        {% if ticket.resolucion.acciones_intentadas %}<div><dt>Acciones intentadas</dt><dd>{{ ticket.resolucion.acciones_intentadas }}</dd></div>{% endif %}
+        {% if ticket.resolucion.justificacion %}<div><dt>Justificación</dt><dd>{{ ticket.resolucion.justificacion }}</dd></div>{% endif %}
+        <div><dt>Costo de mano de obra</dt><dd>{{ ticket.resolucion.costo_mano_obra }}</dd></div>
+        <div><dt>Costo de repuestos</dt><dd>{{ ticket.resolucion.costo_repuestos }}</dd></div>
+        <div><dt>Costo total</dt><dd>{{ ticket.resolucion.costo_total }}</dd></div>
+      </dl>
+      {% if ticket.resolucion.evidencias %}
+      <h3 style="margin-top:14px">Evidencia de la resolución</h3>
+      <ul class="attachment-list">
+        {% for evidencia in ticket.resolucion.evidencias %}
+        <li><span>▧ {{ evidencia.nombre_archivo }}</span><a href="{{ url_for('tickets.descargar_evidencia', id_ticket=ticket.id_ticket, id_evidencia=evidencia.id_evidencia) }}">Ver archivo ↗</a></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if puede_resolver %}
+    <section class="panel detail-panel">
+      <div class="panel-heading"><div><h2>Registrar resolución</h2><p>Indica el diagnóstico y documenta el resultado antes de marcarlo como resuelto.</p></div></div>
+      <form method="post" enctype="multipart/form-data" action="{{ url_for('tickets.resolver', id_ticket=ticket.id_ticket) }}" style="margin-top:16px">
+        <div class="form-grid">
+          <label class="span-2"><span class="field-label">Resultado <b>*</b></span>
+            <select name="tipo_resolucion" required>
+              <option value="">Selecciona</option>
+              <option value="Con_solucion">Con solución</option>
+              <option value="Sin_solucion">Sin solución</option>
+            </select></label>
+          <label class="span-2"><span class="field-label">Diagnóstico <b>*</b></span>
+            <textarea name="diagnostico" rows="3" required></textarea></label>
+          <label class="span-2"><span class="field-label">Solución aplicada (obligatoria si se resolvió)</span>
+            <textarea name="solucion" rows="3"></textarea></label>
+          <label class="span-2"><span class="field-label">Actividades realizadas (opcional)</span>
+            <textarea name="actividades_realizadas" rows="2"></textarea></label>
+          <label class="span-2"><span class="field-label">Pruebas realizadas (opcional)</span>
+            <textarea name="pruebas_realizadas" rows="2"></textarea></label>
+          <label class="span-2"><span class="field-label">Acciones intentadas (obligatorio si no se resolvió)</span>
+            <textarea name="acciones_intentadas" rows="3"></textarea></label>
+          <label class="span-2"><span class="field-label">Justificación (obligatoria si no se resolvió)</span>
+            <textarea name="justificacion" rows="3"></textarea></label>
+          <label><span class="field-label">Costo de mano de obra</span>
+            <input type="number" name="costo_mano_obra" min="0" step="0.01" value="0"></label>
+          <label><span class="field-label">Costo de repuestos</span>
+            <input type="number" name="costo_repuestos" min="0" step="0.01" value="0"></label>
+          <label class="span-2"><span class="field-label">Evidencia (opcional)</span>
+            <input type="file" name="evidencia" accept=".jpg,.jpeg,.png,.pdf">
+            <small class="hint">JPG, PNG o PDF, máximo 10 MB.</small></label>
+        </div>
+        <div class="form-actions" style="margin-top:16px"><button class="button primary" type="submit">Guardar resolución</button></div>
+      </form>
+    </section>
+    {% endif %}
+
+    {% if puede_cerrar %}
+    <section class="panel detail-panel">
+      <div class="panel-heading"><div><h2>Confirmar cierre</h2><p>Al confirmar, el ticket será inmutable. Si el problema reaparece, registra una nueva atención relacionada.</p></div></div>
+      <form method="post" action="{{ url_for('tickets.cerrar', id_ticket=ticket.id_ticket) }}" style="margin-top:14px">
+        <label><input type="checkbox" name="confirmar" value="1" required> Confirmo el cierre de esta atención.</label>
+        <div class="form-actions" style="margin-top:14px"><button class="button primary" type="submit">Confirmar cierre</button></div>
+      </form>
+    </section>
+    {% endif %}
+
     {% if ticket.duplicado_de %}
     <section class="notice"><span>⧉</span><div><strong>Ticket duplicado</strong><p>La atención continúa en <a href="{{ url_for('tickets.detalle', id_ticket=ticket.duplicado_de.id_ticket) if ticket.duplicado_de else '#' }}">{{ codigo(ticket.duplicado_de) }}</a>.</p></div></section>
+    {% endif %}
+    {% if ticket.reincidencia_de %}
+    <section class="notice"><span>↻</span><div><strong>Nueva atención relacionada</strong><p>Esta solicitud se creó por reincidencia del ticket <a href="{{ url_for('tickets.detalle', id_ticket=ticket.reincidencia_de.id_ticket) }}">{{ codigo(ticket.reincidencia_de) }}</a>.</p></div></section>
+    {% endif %}
+    {% if ticket.reincidencias %}
+    <section class="notice"><span>↻</span><div><strong>Atenciones posteriores</strong>
+      {% for relacionada in ticket.reincidencias %}<p>Problema reincidente: <a href="{{ url_for('tickets.detalle', id_ticket=relacionada.id_ticket) }}">{{ codigo(relacionada) }}</a></p>{% endfor %}
+    </div></section>
     {% endif %}
     {% if ticket.motivo_cancelacion %}
     <section class="notice"><span>⊘</span><div><strong>Ticket cancelado</strong><p>Motivo: {{ ticket.motivo_cancelacion }}</p></div></section>
@@ -125,6 +209,7 @@
       {% else %}
       <p class="muted-text" style="margin-top:14px">«{{ ticket.estado|estado_etiqueta }}» es un estado final: no hay más transiciones.</p>
       {% endif %}
+
     </section>
 
     <section class="panel detail-panel">
@@ -145,6 +230,13 @@
       {% else %}
       <p class="muted-text" style="margin-top:14px">Solo se inicia mientras el ticket está en atención.</p>
       {% endif %}
+    </section>
+    {% endif %}
+
+    {% if puede_crear_reincidencia %}
+    <section class="panel detail-panel">
+      <div class="panel-heading"><div><h2>¿El problema reapareció?</h2><p>Abre una nueva atención para el mismo equipo sin reabrir ni modificar este ticket.</p></div></div>
+      <div class="form-actions" style="margin-top:14px"><a class="button primary" href="{{ url_for('tickets.crear_reincidencia', id_ticket=ticket.id_ticket) }}">Crear nueva atención relacionada</a></div>
     </section>
     {% endif %}
 
