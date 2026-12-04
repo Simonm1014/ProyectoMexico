@@ -478,3 +478,53 @@ def test_equipos_inactivos_no_aparecen_en_los_preventivos(app, client):
 def test_calculo_de_la_proxima_fecha(valor, unidad, desde, esperada):
     from app.panel import _sumar
     assert _sumar(desde, valor, unidad) == esperada
+
+
+# --- Gráficos y tarjetas clicables ---------------------------------------------------------------
+
+def datos_graficos(html):
+    import json
+    return json.loads(re.search(r'id="datos-graficos" type="application/json">(.*?)</script>', html, re.S).group(1))
+
+
+def test_los_graficos_usan_los_mismos_conteos_que_el_resumen(client):
+    html = panel(client).get_data(as_text=True)
+    g = datos_graficos(html)
+    assert sum(f["valor"] for f in g["estado"]) == 6
+    assert {f["clave"]: f["valor"] for f in g["estado"]} == {
+        "Registrado": 1, "Asignado": 1, "En_atencion": 1, "En_espera": 1, "Resuelto": 1, "Cerrado": 1}
+    assert sum(f["valor"] for f in g["prioridad"]) == 6
+    assert sum(f["valor"] for f in g["area"]) == 6
+    for id_ in ("g-estado", "g-prioridad", "g-area"):
+        assert f'id="{id_}"' in html
+
+
+def test_los_graficos_respetan_filtros_y_permisos(client):
+    assert sum(f["valor"] for f in datos_graficos(panel(client, "resp1").get_data(as_text=True))["estado"]) == 3
+    g = datos_graficos(panel(client, estado="Cerrado").get_data(as_text=True))
+    assert [f["clave"] for f in g["estado"]] == ["Cerrado"]
+
+
+def test_cada_seccion_del_grafico_trae_el_filtro_que_la_representa(app, client):
+    g = datos_graficos(panel(client).get_data(as_text=True))
+    assert all(f["param"] == "prioridad_id" and f["clave"] for f in g["prioridad"])
+    assert {f["clave"] for f in g["area"]} == set(app.config["AREAS"].values())
+
+
+def test_sin_tickets_no_se_dibujan_graficos(client):
+    html = panel(client, area_id=99999).get_data(as_text=True)
+    assert 'id="g-estado"' not in html and "Sin tickets." in html
+
+
+def test_chart_js_se_sirve_desde_el_proyecto(client):
+    html = panel(client).get_data(as_text=True)
+    assert "cdn" not in html.lower() and "http://" not in html
+    for ruta in re.findall(r'<script src="(/static/[^"]+)"', html):
+        assert client.get(ruta).status_code == 200
+
+
+def test_las_tarjetas_de_espera_y_por_cerrar_filtran_el_panel(client):
+    html = panel(client).get_data(as_text=True)
+    assert 'href="/panel/?estado=En_espera"' in html and 'href="/panel/?estado=Resuelto"' in html
+    assert indicadores(panel(client, estado="En_espera").get_data(as_text=True))["Tickets"] == 1
+    assert indicadores(panel(client, estado="Resuelto").get_data(as_text=True))["Tickets"] == 1

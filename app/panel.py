@@ -14,7 +14,7 @@ import os
 from calendar import monthrange
 from datetime import datetime, time, timedelta, timezone
 
-from flask import Blueprint, Response, flash, render_template, request
+from flask import Blueprint, Response, flash, render_template, request, url_for
 from sqlalchemy import func, or_
 from sqlalchemy.orm import joinedload
 
@@ -155,6 +155,22 @@ def distribuciones(tickets):
     }
 
 
+def graficos(tickets):
+    """Datos de los gráficos: lo mismo que las listas de distribución, con la clave para filtrar."""
+    ids_prioridad = {p.nombre: p.id_prioridad for p in prioridades_activas()}
+    ids_area = {t.equipo.area.nombre: t.equipo.area.id_area for t in tickets if t.equipo}
+    dist = distribuciones(tickets)
+    por_codigo = _contar(tickets, lambda t: t.estado)
+    return {
+        "estado": [{"etiqueta": est.etiqueta(e), "valor": por_codigo[e], "param": "estado", "clave": e}
+                   for e in est.ESTADOS if e in por_codigo],
+        "prioridad": [{"etiqueta": n, "valor": v, "param": "prioridad_id", "clave": ids_prioridad.get(n)}
+                      for n, v in dist["prioridad"]],
+        "area": [{"etiqueta": n, "valor": v, "param": "area_id", "clave": ids_area.get(n)}
+                 for n, v in dist["area"]],
+    }
+
+
 # --- Mantenimientos preventivos ----------------------------------------------------------
 
 def _sumar(fecha, valor, unidad):
@@ -244,7 +260,9 @@ def panel():
         if filtros["situacion"] else lista_preventivos
     return render_template(
         "panel.html", usuario=usuario, filtros=filtros, filtrando=filtrando,
-        resumen=resumen(tickets), dist=distribuciones(tickets), tickets=pagina,
+        resumen=resumen(tickets), dist=distribuciones(tickets), graficos=graficos(tickets),
+        enlaces={e: url_for('panel.panel', **{**_filtros_en_url(filtros), 'estado': e})
+                 for e in ('En_espera', 'Resuelto')}, tickets=pagina,
         total=len(tickets), total_visibles=len(visibles), paginacion=paginacion,
         preventivos=lista_preventivos,
         hay_preventivos=bool(sin_filtro_situacion), situaciones=SITUACIONES,

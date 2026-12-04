@@ -71,11 +71,23 @@
   <article class="stat-card"><span>Críticos abiertos</span><strong class="stat-orange">{{ resumen.criticos }}</strong><small>Prioridad crítica</small></article>
 </section>
 <section class="stat-grid" aria-label="Situaciones">
-  <article class="stat-card"><span>En espera</span><strong>{{ resumen.en_espera }}</strong><small>Detenidos por un motivo</small></article>
-  <article class="stat-card"><span>Resueltos por cerrar</span><strong>{{ resumen.por_cerrar }}</strong><small>Esperan confirmación</small></article>
+  <a class="stat-card stat-link" href="{{ enlaces.En_espera }}" title="Ver solo los tickets en espera"><span>En espera</span><strong>{{ resumen.en_espera }}</strong><small>Detenidos por un motivo</small></a>
+  <a class="stat-card stat-link" href="{{ enlaces.Resuelto }}" title="Ver solo los tickets resueltos"><span>Resueltos por cerrar</span><strong>{{ resumen.por_cerrar }}</strong><small>Esperan confirmación</small></a>
   <article class="stat-card"><span>Sin actividad reciente</span><strong class="stat-orange">{{ resumen.sin_actividad }}</strong><small>Abiertos sin cambios en 7 días</small></article>
   <article class="stat-card"><span>Reincidencias</span><strong>{{ resumen.reincidencias }}</strong><small>Atenciones por falla repetida</small></article>
 </section>
+
+<section class="dist-grid chart-grid" aria-label="Gráficos">
+  {% for id, titulo, tipo in (('g-estado', 'Tickets por estado', 'pastel'), ('g-prioridad', 'Tickets por prioridad', 'pastel'), ('g-area', 'Tickets por área', 'barras')) %}
+  <article class="panel dist-panel chart-panel">
+    <h3>{{ titulo }}</h3>
+    {% if total %}<div class="chart-box"><canvas id="{{ id }}" role="img" aria-label="{{ titulo }}; el detalle está en las listas de más abajo"></canvas></div>
+    <p class="hint">Haz clic en una sección para filtrar el panel.</p>
+    {% else %}<p class="hint">Sin tickets.</p>{% endif %}
+  </article>
+  {% endfor %}
+</section>
+<script id="datos-graficos" type="application/json">{{ graficos|tojson }}</script>
 
 <section class="dist-grid" aria-label="Distribución">
   {{ distribucion('Por estado', dist.estado, 'Sin tickets.') }}
@@ -148,4 +160,6 @@
   </div>
   <div class="table-footer"><span>Mostrando {{ tickets|length }} de {{ total }}</span><div class="pagination"><a class="button secondary small" href="{{ paginacion.prev_url }}" aria-label="Página anterior">‹</a><span>Página {{ paginacion.page }} de {{ paginacion.pages }}</span><a class="button secondary small" href="{{ paginacion.next_url }}" aria-label="Página siguiente">›</a></div></div>
 </section>
+<script src="{{ url_for('static', filename='vendor/chart.umd.js') }}"></script>
+<script src="{{ url_for('static', filename='js/panel_graficos.js') }}"></script>
 {% endblock %}
