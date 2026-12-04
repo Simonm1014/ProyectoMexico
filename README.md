@@ -140,6 +140,16 @@ El servidor valida sesión, rol y participación en cada ruta. Los tickets ajeno
 
 Solo los roles que tengan el permiso persistido `gestionar_usuarios` pueden consultar roles y administrar cuentas. El administrador puede registrar, editar, activar y desactivar usuarios. No se permite borrar cuentas, desactivar la propia ni retirar el rol del último administrador activo.
 
+## Ejecutar con Docker
+
+Con Docker Desktop instalado, desde la carpeta del proyecto:
+
+```
+docker compose up --build
+```
+
+Levanta PostgreSQL 16 y la aplicación (gunicorn), carga `schema.sql` si la base está vacía y los datos de demostración (`SEED_DEMO=1`). Abre http://localhost:8000 e ingresa con `admin@test.com` / `Clave123`. Los datos y las evidencias subidas se guardan en volúmenes (`pgdata`, `evidencias`). Para empezar de cero: `docker compose down -v`. Antes de publicar, cambia `SECRET_KEY` en `docker-compose.yml`. Render no usa estos archivos; sigue con `render.yaml`.
+
 ## Configuración local
 
 1. Copia `.env.example` a `.env` y completa el usuario, contraseña y puerto de PostgreSQL. Configura también un valor aleatorio para `SECRET_KEY`. No exportes ni compartas `.env`.

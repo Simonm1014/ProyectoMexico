@@ -3,7 +3,7 @@ from datetime import timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
-from flask import Flask
+from flask import Flask, redirect, url_for
 from flask_sqlalchemy import SQLAlchemy
 
 db = SQLAlchemy()
@@ -58,6 +58,10 @@ def create_app(config=None):
     from .tickets import bp as tickets_bp
     from .catalogos import bp as catalogos_bp
     from .panel import bp as panel_bp
+    @app.route("/favicon.ico")
+    def favicon():
+        return redirect(url_for("static", filename="favicon.ico"), code=301)
+
     app.register_blueprint(auth_bp)
     app.register_blueprint(tickets_bp)
     app.register_blueprint(usuarios_bp)
