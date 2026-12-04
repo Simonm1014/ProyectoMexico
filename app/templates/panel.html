@@ -22,7 +22,7 @@
     <h1>Panel de tickets</h1>
     <p>{{ 'Resumen de todos los tickets del sistema.' if usuario.rol.nombre == 'Administrador' else 'Resumen de los tickets donde participas.' }} Los conteos corresponden a los filtros aplicados.</p>
   </div>
-  {% if puede_exportar %}<a class="button primary" href="{{ url_for('panel.exportar', **parametros) }}">⭳ Exportar CSV</a>{% endif %}
+  {% if puede_exportar %}<div class="export-actions"><a class="button primary" href="{{ url_for('panel.exportar_excel', **parametros) }}">⭳ Exportar Excel</a><a class="button secondary" href="{{ url_for('panel.exportar', **parametros) }}">⭳ Exportar CSV</a></div>{% endif %}
 </div>
 
 <section class="panel">

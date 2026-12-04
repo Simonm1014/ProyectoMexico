@@ -293,7 +293,8 @@ COLUMNAS = ("folio", "titulo", "estado", "tipo", "categoria", "prioridad", "equi
             "reincidencia_de")
 
 
-def _fila(t, ahora):
+def _fila(t, ahora, seguro=True):
+    _seguro_ = _seguro if seguro else (lambda x: "" if x is None else str(x))
     def fecha_de(estado):
         fechas = [h.fecha_cambio for h in t.historial if h.estado_nuevo == estado]
         return max(fechas) if fechas else None
@@ -302,11 +303,11 @@ def _fila(t, ahora):
     nombre = lambda u: f"{u.nombre} {u.apellido}" if u else ""  # noqa: E731
     r = t.resolucion
     return [
-        t.folio, _seguro(t.titulo), est.etiqueta(t.estado), t.tipo.nombre if t.tipo else "",
+        t.folio, _seguro_(t.titulo), est.etiqueta(t.estado), t.tipo.nombre if t.tipo else "",
         t.categoria or "", t.prioridad.nombre if t.prioridad else "",
-        t.equipo.codigo if t.equipo else "", _seguro(t.equipo.nombre if t.equipo else ""),
-        t.equipo.area.nombre if t.equipo else "", _seguro(nombre(t.solicitante)),
-        _seguro(nombre(responsable_actual(t))), _hora(t.fecha_creacion),
+        t.equipo.codigo if t.equipo else "", _seguro_(t.equipo.nombre if t.equipo else ""),
+        t.equipo.area.nombre if t.equipo else "", _seguro_(nombre(t.solicitante)),
+        _seguro_(nombre(responsable_actual(t))), _hora(t.fecha_creacion),
         _hora(t.fecha_actualizacion), _hora(fecha_de("Resuelto")), _hora(fecha_de("Cerrado")),
         _horas(tiempos["atencion"]), _horas(tiempos["espera"]),
         _horas(tiempos["fuera_servicio"]), r.tipo_resolucion if r else "",
@@ -315,32 +316,90 @@ def _fila(t, ahora):
     ]
 
 
-@bp.route("/exportar.csv")
-@login_required
-@permiso_requerido(PERMISO_EXPORTAR)
-def exportar():
-    """CSV con los mismos tickets (y filtros) del panel; cada exportación queda registrada."""
+def _preparar_exportacion(formato):
+    """Tickets autorizados con los filtros del panel; deja registrada la exportación."""
     usuario = usuario_actual()
     filtros = leer_filtros(request.args)
     if filtros["desde"] and filtros["hasta"] and filtros["desde"] > filtros["hasta"]:
         filtros["desde"] = filtros["hasta"] = None
     tickets = tickets_del_panel(usuario, filtros)
-    ahora = est.ahora()
+    db.session.add(RegistroExportacion(
+        id_usuario=usuario.id_usuario, formato=formato, filas=len(tickets),
+        filtros=_filtros_en_url({k: v for k, v in filtros.items() if k != "situacion"})))
+    db.session.commit()
+    return tickets, est.ahora()
 
+
+@bp.route("/exportar.csv")
+@login_required
+@permiso_requerido(PERMISO_EXPORTAR)
+def exportar():
+    """CSV con los mismos tickets (y filtros) del panel; cada exportación queda registrada."""
+    tickets, ahora = _preparar_exportacion("CSV")
     salida = io.StringIO()
     escritor = csv.writer(salida, lineterminator="\r\n")
     escritor.writerow(COLUMNAS)
     for t in tickets:
         escritor.writerow(_fila(t, ahora))
 
-    db.session.add(RegistroExportacion(
-        id_usuario=usuario.id_usuario, formato="CSV", filas=len(tickets),
-        filtros=_filtros_en_url({k: v for k, v in filtros.items() if k != "situacion"})))
-    db.session.commit()
-
     nombre = f"tickets_{_local(ahora).strftime('%Y%m%d_%H%M')}.csv"
     return Response(
-        "﻿" + salida.getvalue(),  # BOM: Excel abre bien las tildes
+        "\ufeff" + salida.getvalue(),  # BOM: Excel abre bien las tildes
         mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{nombre}"',
+                 "Cache-Control": "no-store"})
+
+
+_FECHAS = (11, 12, 13, 14)       # columnas de fecha en COLUMNAS
+_NUMEROS = (15, 16, 17, 19)      # horas y costo
+
+
+@bp.route("/exportar.xlsx")
+@login_required
+@permiso_requerido(PERMISO_EXPORTAR)
+def exportar_excel():
+    """Mismo contenido que el CSV, en un libro de Excel con formato (encabezado, anchos, filtros)."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    tickets, ahora = _preparar_exportacion("XLSX")
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = "Tickets"
+    hoja.append([c.replace("_", " ").capitalize() for c in COLUMNAS])
+    for celda in hoja[1]:
+        celda.font = Font(bold=True, color="FFFFFF")
+        celda.fill = PatternFill("solid", fgColor="127C72")
+        celda.alignment = Alignment(vertical="center", wrap_text=True)
+
+    for t in tickets:
+        fila = _fila(t, ahora, seguro=False)
+        for i in _FECHAS:
+            fila[i] = datetime.strptime(fila[i], "%Y-%m-%d %H:%M:%S") if fila[i] else None
+        for i in _NUMEROS:
+            fila[i] = float(fila[i]) if fila[i] != "" else None
+        hoja.append(fila)
+        for celda in hoja[hoja.max_row]:      # el texto nunca se interpreta como fórmula
+            if isinstance(celda.value, str):
+                celda.data_type = "s"
+        for i in _FECHAS:
+            hoja.cell(row=hoja.max_row, column=i + 1).number_format = "yyyy-mm-dd hh:mm"
+        hoja.cell(row=hoja.max_row, column=_NUMEROS[-1] + 1).number_format = "#,##0.00"
+
+    anchos = {"titulo": 38, "equipo": 24, "area": 18, "solicitante": 20, "responsable": 20}
+    for i, nombre_col in enumerate(COLUMNAS, start=1):
+        hoja.column_dimensions[get_column_letter(i)].width = anchos.get(
+            nombre_col, 18 if i - 1 in _FECHAS else 14)
+    hoja.freeze_panes = "C2"
+    hoja.auto_filter.ref = hoja.dimensions
+    hoja.row_dimensions[1].height = 32
+
+    salida = io.BytesIO()
+    libro.save(salida)
+    nombre = f"tickets_{_local(ahora).strftime('%Y%m%d_%H%M')}.xlsx"
+    return Response(
+        salida.getvalue(),
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{nombre}"',
                  "Cache-Control": "no-store"})

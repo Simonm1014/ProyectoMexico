@@ -149,6 +149,11 @@ def exportar(client, quien="admin", **filtros):
     return client.get("/panel/exportar.csv", query_string=filtros)
 
 
+def exportar_excel(client, quien="admin", **filtros):
+    entrar(client, quien)
+    return client.get("/panel/exportar.xlsx", query_string=filtros)
+
+
 def filas_csv(respuesta):
     texto = respuesta.get_data(as_text=True)
     assert texto.startswith("﻿")
@@ -528,3 +533,56 @@ def test_las_tarjetas_de_espera_y_por_cerrar_filtran_el_panel(client):
     assert 'href="/panel/?estado=En_espera"' in html and 'href="/panel/?estado=Resuelto"' in html
     assert indicadores(panel(client, estado="En_espera").get_data(as_text=True))["Tickets"] == 1
     assert indicadores(panel(client, estado="Resuelto").get_data(as_text=True))["Tickets"] == 1
+
+
+# --- Exportación a Excel (misma información que el CSV) ---------------------------------------------
+
+def filas_excel(respuesta):
+    from openpyxl import load_workbook
+    hoja = load_workbook(io.BytesIO(respuesta.data)).active
+    filas = list(hoja.iter_rows(values_only=True))
+    return filas[0], filas[1:]
+
+
+def test_el_excel_trae_las_mismas_filas_que_el_csv_y_el_panel(client):
+    r = exportar_excel(client)
+    assert r.status_code == 200
+    assert r.mimetype == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    assert re.match(r'attachment; filename="tickets_\d{8}_\d{4}\.xlsx"', r.headers["Content-Disposition"])
+    encabezado, filas = filas_excel(r)
+    assert len(filas) == len(filas_csv(exportar(client))) == 6
+    assert encabezado[0] == "Folio" and "Horas atencion" in encabezado
+
+
+def test_el_excel_guarda_numeros_y_fechas_como_tales(client):
+    from datetime import datetime as dt
+    encabezado, filas = filas_excel(exportar_excel(client))
+    fila = next(f for f in filas if f[1] == "Ticket 5")
+    assert isinstance(fila[11], dt) and isinstance(fila[19], (int, float)) and fila[19] == 150
+    assert isinstance(next(f for f in filas if f[1] == "Ticket 1")[15], (int, float))
+
+
+def test_el_excel_respeta_filtros_y_permisos(app, client):
+    assert len(filas_excel(exportar_excel(client, estado="Cerrado"))[1]) == 1
+    assert {f[1] for f in filas_excel(exportar_excel(client, "resp1"))[1]} == {"Ticket 1", "Ticket 4", "Ticket 6"}
+    assert exportar_excel(client, "lector").status_code == 403
+    assert exportar_excel(client, "solicitante").status_code == 403
+    client.post("/logout")
+    assert client.get("/panel/exportar.xlsx").status_code == 302
+
+
+def test_el_excel_no_interpreta_formulas_y_se_registra(app, client):
+    _ticket_con_titulo(app, '=1+1')
+    _, filas = filas_excel(exportar_excel(client))
+    celda = next(f[1] for f in filas if f[1] and "1+1" in str(f[1]))
+    assert celda == "=1+1"            # se guarda como texto, no como fórmula
+    from openpyxl import load_workbook
+    hoja = load_workbook(io.BytesIO(exportar_excel(client).data)).active
+    assert all(c.data_type != "f" for fila in hoja.iter_rows() for c in fila)
+    with app.app_context():
+        assert RegistroExportacion.query.filter_by(formato="XLSX").count() == 2
+
+
+def test_el_panel_ofrece_excel_y_csv_con_los_filtros(client):
+    html = panel(client, estado="Cerrado").get_data(as_text=True)
+    assert "/panel/exportar.xlsx?estado=Cerrado" in html and "/panel/exportar.csv?estado=Cerrado" in html
