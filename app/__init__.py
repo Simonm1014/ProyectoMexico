@@ -57,10 +57,12 @@ def create_app(config=None):
     from .usuarios import bp as usuarios_bp
     from .tickets import bp as tickets_bp
     from .catalogos import bp as catalogos_bp
+    from .panel import bp as panel_bp
     app.register_blueprint(auth_bp)
     app.register_blueprint(tickets_bp)
     app.register_blueprint(usuarios_bp)
     app.register_blueprint(catalogos_bp)
+    app.register_blueprint(panel_bp)
 
     from .estados import etiqueta
     app.add_template_filter(etiqueta, "estado_etiqueta")

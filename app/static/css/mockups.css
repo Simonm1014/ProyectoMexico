@@ -19,3 +19,7 @@ button.signout{background:none;border:0;cursor:pointer;text-align:left;width:100
 .filter-grid>label.searchbox,.filter-row>label.searchbox{display:flex}
 
 .topbar-right{align-items:center;display:flex;gap:12px}.topbar-right form{margin:0}.sidebar{overflow-y:auto}@media(max-width:760px){.access{font-size:0}}
+
+/* HU-12: panel */
+.panel-filtros{grid-template-columns:repeat(4,minmax(0,1fr))}.dist-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));margin:0 0 4px}.dist-panel{padding:16px 18px}.dist-panel h3{font:700 14px Manrope,sans-serif;margin:0 0 12px}.dist-list{list-style:none;margin:0;padding:0;display:grid;gap:9px}.dist-list li{align-items:center;display:grid;gap:10px;grid-template-columns:minmax(90px,1.2fr) 2fr 28px;font-size:12px}.dist-name{color:#425a61;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dist-bar{background:#edf2f1;border-radius:6px;height:8px;overflow:hidden}.dist-bar i{background:var(--teal);border-radius:6px;display:block;height:8px}.dist-list strong{text-align:right}.inline-form{margin:0}.inline-form select{height:32px;padding:4px 10px;width:auto}.badge.situacion-vencido{background:#fdeceb;color:#a3433d}.badge.situacion-proximo{background:#fff4de;color:#8f6a17}.badge.situacion-vigente{background:#e8f5ed;color:#397654}
+@media(max-width:760px){.panel-filtros{grid-template-columns:1fr 1fr}}

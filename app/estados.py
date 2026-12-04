@@ -164,6 +164,13 @@ def _duracion(segundos):
 
 def calcular_tiempos(historial, periodos, estado_actual, ahora_=None):
     """Tiempo en atención (neto de fuera de servicio), en espera y fuera de servicio."""
+    s = calcular_segundos(historial, periodos, estado_actual, ahora_)
+    return {"atencion": _duracion(s["atencion"]), "espera": _duracion(s["espera"]),
+            "fuera_servicio": _duracion(s["fuera_servicio"])}
+
+
+def calcular_segundos(historial, periodos, estado_actual, ahora_=None):
+    """Igual que calcular_tiempos, pero en segundos (para exportaciones)."""
     ahora_ = ahora_ or ahora()
     eventos = sorted(historial, key=lambda e: (e.fecha_cambio, e.id_historial or 0))
     tramos = {"En_atencion": [], "En_espera": []}
@@ -192,6 +199,5 @@ def calcular_tiempos(historial, periodos, estado_actual, ahora_=None):
                     if solape.total_seconds() > 0:
                         duracion -= solape.total_seconds()
             segundos[estado] += max(0, duracion)
-    return {"atencion": _duracion(segundos["En_atencion"]),
-            "espera": _duracion(segundos["En_espera"]),
-            "fuera_servicio": _duracion(segundos["fuera"])}
+    return {"atencion": segundos["En_atencion"], "espera": segundos["En_espera"],
+            "fuera_servicio": segundos["fuera"]}

@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% from "_macros.html" import estado_badge, prioridad_badge, codigo, responsables %}
+{% block title %}Panel{% endblock %}
+{% block crumb %}Panel{% endblock %}
+{% macro distribucion(titulo, filas, vacio) %}
+<article class="panel dist-panel">
+  <h3>{{ titulo }}</h3>
+  {% if filas %}
+  {% set maximo = filas|map(attribute=1)|max %}
+  <ul class="dist-list">
+    {% for nombre, cantidad in filas %}
+    <li><span class="dist-name">{{ nombre }}</span><span class="dist-bar"><i style="width: {{ (cantidad * 100 / maximo)|round|int }}%"></i></span><strong>{{ cantidad }}</strong></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="hint">{{ vacio }}</p>{% endif %}
+</article>
+{% endmacro %}
+{% block content %}
+<div class="eyebrow">SEGUIMIENTO</div>
+<div class="page-heading">
+  <div>
+    <h1>Panel de tickets</h1>
+    <p>{{ 'Resumen de todos los tickets del sistema.' if usuario.rol.nombre == 'Administrador' else 'Resumen de los tickets donde participas.' }} Los conteos corresponden a los filtros aplicados.</p>
+  </div>
+  {% if puede_exportar %}<a class="button primary" href="{{ url_for('panel.exportar', **parametros) }}">⭳ Exportar CSV</a>{% endif %}
+</div>
+
+<section class="panel">
+  <form class="ticket-filters" method="get" action="{{ url_for('panel.panel') }}" aria-label="Filtros del panel">
+    <div class="filter-row panel-filtros">
+      <label><span class="field-label">Creados desde</span>
+        <input type="date" name="desde" value="{{ filtros.desde.isoformat() if filtros.desde else '' }}"></label>
+      <label><span class="field-label">Creados hasta</span>
+        <input type="date" name="hasta" value="{{ filtros.hasta.isoformat() if filtros.hasta else '' }}"></label>
+      <label><span class="field-label">Área</span>
+        <select name="area_id"><option value="">Todas</option>
+          {% for a in opciones.areas %}<option value="{{ a.id_area }}" {% if filtros.area_id == a.id_area %}selected{% endif %}>{{ a.nombre }}</option>{% endfor %}
+        </select></label>
+      <label><span class="field-label">Equipo</span>
+        <select name="equipo_id"><option value="">Todos</option>
+          {% for e in opciones.equipos %}<option value="{{ e.id_equipo }}" {% if filtros.equipo_id == e.id_equipo %}selected{% endif %}>{{ e.codigo }} · {{ e.nombre }}</option>{% endfor %}
+        </select></label>
+      <label><span class="field-label">Prioridad</span>
+        <select name="prioridad_id"><option value="">Todas</option>
+          {% for pr in prioridades %}<option value="{{ pr.id_prioridad }}" {% if filtros.prioridad_id == pr.id_prioridad %}selected{% endif %}>{{ pr.nombre }}</option>{% endfor %}
+        </select></label>
+      <label><span class="field-label">Responsable</span>
+        <select name="responsable_id"><option value="">Todos</option>
+          {% for u in opciones.responsables %}<option value="{{ u.id_usuario }}" {% if filtros.responsable_id == u.id_usuario %}selected{% endif %}>{{ u.nombre }} {{ u.apellido }}</option>{% endfor %}
+        </select></label>
+      <label><span class="field-label">Tipo</span>
+        <select name="tipo_id"><option value="">Todos</option>
+          {% for t in tipos %}<option value="{{ t.id_tipo }}" {% if filtros.tipo_id == t.id_tipo %}selected{% endif %}>{{ t.nombre }}</option>{% endfor %}
+        </select></label>
+      <label><span class="field-label">Estado</span>
+        <select name="estado"><option value="">Todos</option>
+          {% for valor, nombre in estados %}<option value="{{ valor }}" {% if filtros.estado == valor %}selected{% endif %}>{{ nombre }}</option>{% endfor %}
+        </select></label>
+    </div>
+    <div class="filter-actions">
+      {% if filtrando %}<a class="clear-link" href="{{ url_for('panel.panel') }}">Limpiar filtros</a>{% endif %}
+      <button class="button secondary" type="submit">Aplicar filtros</button>
+    </div>
+  </form>
+</section>
+
+<section class="stat-grid" aria-label="Indicadores" style="margin-top:16px">
+  <article class="stat-card"><span>Tickets</span><strong id="total">{{ resumen.total }}</strong><small>{{ 'Con los filtros aplicados' if filtrando else 'Según tu nivel de acceso' }}</small></article>
+  <article class="stat-card"><span>Abiertos</span><strong class="stat-blue">{{ resumen.abiertos }}</strong><small>Sin resolver ni cerrar</small></article>
+  <article class="stat-card"><span>Sin responsable</span><strong class="stat-orange">{{ resumen.sin_responsable }}</strong><small>Abiertos sin asignar</small></article>
+  <article class="stat-card"><span>Críticos abiertos</span><strong class="stat-orange">{{ resumen.criticos }}</strong><small>Prioridad crítica</small></article>
+</section>
+<section class="stat-grid" aria-label="Situaciones">
+  <article class="stat-card"><span>En espera</span><strong>{{ resumen.en_espera }}</strong><small>Detenidos por un motivo</small></article>
+  <article class="stat-card"><span>Resueltos por cerrar</span><strong>{{ resumen.por_cerrar }}</strong><small>Esperan confirmación</small></article>
+  <article class="stat-card"><span>Sin actividad reciente</span><strong class="stat-orange">{{ resumen.sin_actividad }}</strong><small>Abiertos sin cambios en 7 días</small></article>
+  <article class="stat-card"><span>Reincidencias</span><strong>{{ resumen.reincidencias }}</strong><small>Atenciones por falla repetida</small></article>
+</section>
+
+<section class="dist-grid" aria-label="Distribución">
+  {{ distribucion('Por estado', dist.estado, 'Sin tickets.') }}
+  {{ distribucion('Por prioridad', dist.prioridad, 'Sin tickets.') }}
+  {{ distribucion('Por área', dist.area, 'Sin tickets.') }}
+  {{ distribucion('Responsables (tickets abiertos)', dist.responsable, 'No hay tickets abiertos.') }}
+  {{ distribucion('Por tipo de solicitud', dist.tipo, 'Sin tickets.') }}
+</section>
+
+<section class="panel" id="preventivos" style="margin-top:16px">
+  <div class="list-caption"><strong>Mantenimientos preventivos</strong>
+    <form method="get" action="{{ url_for('panel.panel') }}#preventivos" class="inline-form">
+      {% for clave, valor in parametros.items() if clave != 'situacion' %}<input type="hidden" name="{{ clave }}" value="{{ valor }}">{% endfor %}
+      <label class="sr-only" for="situacion">Situación</label>
+      <select name="situacion" id="situacion" onchange="this.form.submit()">
+        <option value="">Todas las situaciones</option>
+        {% for s in situaciones %}<option value="{{ s }}" {% if filtros.situacion == s %}selected{% endif %}>{{ s }}</option>{% endfor %}
+      </select>
+    </form>
+  </div>
+  {% if hay_preventivos %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Equipo</th><th>Área</th><th>Periodicidad</th><th>Último</th><th>Próximo</th><th>Situación</th><th>Ticket preventivo</th></tr></thead>
+      <tbody>
+      {% for f in preventivos %}
+        <tr>
+          <td><a class="table-title" href="{{ url_for('catalogos.ver_equipo', id_equipo=f.equipo.id_equipo) }}">{{ f.equipo.codigo }} · {{ f.equipo.nombre }}</a></td>
+          <td>{{ f.equipo.area.nombre }}</td>
+          <td>{{ f.periodicidad }}</td>
+          <td>{{ f.ultima.strftime('%d/%m/%Y') }}</td>
+          <td>{{ f.proxima.strftime('%d/%m/%Y') }}<small class="subline">{% if f.dias < 0 %}hace {{ -f.dias }} día{{ '' if f.dias == -1 else 's' }}{% elif f.dias == 0 %}hoy{% else %}en {{ f.dias }} día{{ '' if f.dias == 1 else 's' }}{% endif %}</small></td>
+          <td><span class="badge situacion-{{ f.situacion|lower|replace('ó', 'o') }}">{{ f.situacion }}</span></td>
+          <td>{{ 'Abierto' if f.ticket_abierto else '—' }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="7"><div class="empty-state"><strong>Ningún mantenimiento está {{ filtros.situacion|lower }}</strong><p>Cambia la situación para ver los demás.</p></div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state"><span class="empty-icon">◔</span><strong>No hay equipos con mantenimiento preventivo programado</strong><p>Cuando un equipo active el preventivo y su periodicidad, aparecerá aquí como próximo o vencido.</p></div>
+  {% endif %}
+</section>
+
+<section class="panel" style="margin-top:16px">
+  <div class="list-caption"><strong>Tickets incluidos en el resumen</strong><span>{{ total }} de {{ total_visibles }} ticket{{ '' if total_visibles == 1 else 's' }}</span></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Ticket / asunto</th><th>Equipo</th><th>Responsable</th><th>Prioridad</th><th>Estado</th><th>Registrado</th></tr></thead>
+      <tbody>
+      {% for t in tickets %}
+        <tr>
+          <td><a class="folio" href="{{ url_for('tickets.detalle', id_ticket=t.id_ticket) }}">{{ codigo(t) }}</a><a class="table-title" href="{{ url_for('tickets.detalle', id_ticket=t.id_ticket) }}">{{ t.titulo }}</a></td>
+          <td>{% if t.equipo %}{{ t.equipo.codigo }} · {{ t.equipo.nombre }}<small class="subline">{{ t.equipo.area.nombre }}</small>{% else %}—{% endif %}</td>
+          <td>{{ responsables(t) }}</td>
+          <td>{{ prioridad_badge(t.prioridad) }}</td>
+          <td>{{ estado_badge(t.estado) }}</td>
+          <td>{{ t.fecha_creacion|fecha('%d/%m/%Y') }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6"><div class="empty-state"><span class="empty-icon">▤</span>
+          {% if filtrando %}<strong>No se encontraron tickets con los filtros aplicados</strong><p>Cambia o limpia los filtros para ver otras solicitudes.</p><a class="button secondary small" href="{{ url_for('panel.panel') }}">Limpiar filtros</a>
+          {% else %}<strong>No hay tickets visibles para tu cuenta</strong><p>Cuando participes en una solicitud aparecerá aquí.</p>{% endif %}
+        </div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="table-footer"><span>Mostrando {{ tickets|length }} de {{ total }}</span><div class="pagination"><a class="button secondary small" href="{{ paginacion.prev_url }}" aria-label="Página anterior">‹</a><span>Página {{ paginacion.page }} de {{ paginacion.pages }}</span><a class="button secondary small" href="{{ paginacion.next_url }}" aria-label="Página siguiente">›</a></div></div>
+</section>
+{% endblock %}

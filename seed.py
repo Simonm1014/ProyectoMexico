@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from sqlalchemy import text
 
 from app import create_app, db, estados as est
@@ -97,6 +99,18 @@ def crear_tickets_demo():
             db.session.commit()
 
 
+def crear_preventivos_demo():
+    """HU-12: tres equipos con preventivo vencido, próximo y vigente (solo si no están ya configurados)."""
+    ahora = est.ahora()
+    plan = (("EQ-001", 1, "Meses", 45), ("EQ-002", 2, "Semanas", 10), ("EQ-003", 6, "Meses", 5))
+    for codigo, valor, unidad, dias in plan:
+        e = Equipo.query.filter_by(codigo=codigo).first()
+        if e and not e.requiere_preventivo:
+            e.requiere_preventivo, e.periodicidad_valor, e.periodicidad_unidad = True, valor, unidad
+            e.fecha_registro = ahora - timedelta(days=dias)
+    db.session.commit()
+
+
 with app.app_context():
     roles = {r.nombre: r for r in Rol.query.all()}
     if not roles:
@@ -118,5 +132,6 @@ with app.app_context():
                                   area=areas[area], categoria=categorias[categoria],
                                   estado=True))
     db.session.commit()
+    crear_preventivos_demo()
     crear_tickets_demo()
     print("Usuarios, equipos y tickets de demostración listos.")

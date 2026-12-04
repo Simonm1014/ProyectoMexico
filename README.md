@@ -1,4 +1,4 @@
-# HU-01 a HU-11 — Aplicación integrada
+# HU-01 a HU-12 — Aplicación integrada
 
 Integra autenticación (HU-01), autorización por rol y participación en tickets (HU-02), administración de usuarios y roles (HU-03), y registro de tickets de mantenimiento (HU-05).
 
@@ -79,6 +79,18 @@ Pruebas de aplicación: `tests/test_hu10.py`.
 - **Permisos:** consultan el historial los participantes del ticket (solicitante y responsable actual) y los administradores, siempre que su rol tenga `consultar_historial_tickets`. Un ticket ajeno o inexistente responde 404, un rol sin el permiso 403 y sin sesión se redirige al login. Un responsable reasignado deja de verlo. La base vuelve a comprobarlo en `fn_historial_ticket`.
 
 Pruebas: `tests/test_hu11.py` (pytest, SQLite) y `tests/sql/test_hu11_historial.sql` dentro de la suite de la base de datos (ver abajo).
+
+## Panel y exportación (HU-12)
+
+`GET /panel/` (menú **Panel**) resume los tickets que la persona puede ver: total, abiertos, sin responsable, críticos abiertos, en espera, resueltos por cerrar, sin actividad reciente (más de 7 días) y reincidencias, con desglose por estado, prioridad, área, responsable y tipo de solicitud. Filtros: rango de fechas de creación, área, equipo, prioridad, responsable, tipo y estado; se combinan con «y» y un valor inválido se ignora. Las fechas se interpretan como días de la zona horaria de la empresa (`APP_TIMEZONE`, por defecto America/Bogota), no en UTC. Los números del resumen, la tabla y el CSV salen del mismo conjunto de tickets, así que siempre coinciden.
+
+- **Mantenimientos preventivos:** para cada equipo activo con periodicidad se calcula la próxima fecha (último preventivo resuelto con solución, o la fecha de registro del equipo, más la periodicidad en días, semanas o meses). Situación: **Vencido** (fecha pasada), **Próximo** (en 7 días o menos) o **Vigente**; se ordenan por fecha, se pueden filtrar por situación y indican si ya hay un ticket preventivo abierto (solo entre los que la persona ve).
+- **Permisos:** el panel exige `ver_panel` y el CSV `exportar_tickets` (Administrador y Responsable en el esquema; Solicitante ninguno → 403; sin sesión → login). El administrador ve todo; los demás solo tickets donde participan, y los filtros nunca amplían eso.
+- **CSV:** `GET /panel/exportar.csv` con los mismos filtros (UTF-8 con BOM para Excel, fechas en hora local, horas netas de atención/espera/fuera de servicio, resolución, costo total y reincidencia). Las celdas que empiezan por `=`, `+`, `-` o `@` se neutralizan contra inyección de fórmulas. Cada descarga queda en `registro_exportaciones` (quién, cuándo, filtros y filas), tabla que no se puede editar ni borrar.
+- **Base de datos:** el esquema trae `vw_panel_tickets`, `fn_panel_resumen`, `fn_panel_preventivos` y `fn_exportar_tickets`; la aplicación calcula en Python para ambos motores por el filtro de fechas en hora local, y esas funciones sirven como referencia de contraste.
+- **Datos de demostración:** `seed.py` deja EQ-001 vencido, EQ-002 próximo y EQ-003 vigente.
+
+Pruebas: `tests/test_hu12.py`.
 
 ## Pruebas de la base de datos (PostgreSQL)
 

@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import Computed, event, text
+from sqlalchemy.dialects.postgresql import JSONB
 from werkzeug.security import generate_password_hash, check_password_hash
 from . import db
 
@@ -337,6 +338,22 @@ def _bloquear_borrado_comentario(mapper, connection, target):
     raise ValueError("Los comentarios no pueden eliminarse")
 
 
+class RegistroExportacion(db.Model):
+    """Cada exportación CSV del panel (HU-12): quién, cuándo, con qué filtros y cuántas filas."""
+    __tablename__ = "registro_exportaciones"
+
+    id_exportacion = db.Column(db.BigInteger().with_variant(db.Integer, "sqlite"),
+                               primary_key=True)
+    id_usuario = db.Column(db.Integer, db.ForeignKey("usuarios.id_usuario"), nullable=False)
+    fecha = db.Column(db.DateTime, nullable=False, default=_ahora)
+    formato = db.Column(db.String(10), nullable=False, default="CSV")
+    filtros = db.Column(db.JSON().with_variant(JSONB, "postgresql"), nullable=False,
+                        default=dict)
+    filas = db.Column(db.Integer, nullable=False, default=0)
+
+    usuario = db.relationship("Usuario")
+
+
 @event.listens_for(TicketComentario, "before_update")
 def _proteger_comentario(mapper, connection, target):
     estado = db.inspect(target)
@@ -370,3 +387,7 @@ for _modelo, _nombre in ((TicketHistorialEstado, "ticket_historial_estados"),
 
 event.listen(TicketResolucion, "before_update", _proteger_resolucion)
 event.listen(TicketResolucion, "before_delete", _registro_inmutable("ticket_resoluciones"))
+
+# HU-12: la bitácora de exportaciones también es de solo inserción.
+event.listen(RegistroExportacion, "before_update", _registro_inmutable("registro_exportaciones"))
+event.listen(RegistroExportacion, "before_delete", _registro_inmutable("registro_exportaciones"))

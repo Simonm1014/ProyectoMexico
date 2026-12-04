@@ -9,6 +9,7 @@
 </head>
 <body>
 {% set es_admin = usuario.rol.nombre == 'Administrador' %}
+{% set puede_panel = 'ver_panel' in usuario.rol.permisos|map(attribute='nombre')|list %}
 {% set fn = (request.endpoint or '').split('.')[-1] %}{% set bp_nombre = request.blueprint or '' %}
 <div class="app-shell">
   <aside class="sidebar">
@@ -18,6 +19,7 @@
       <small class="nav-heading">OPERACIÓN</small>
       <a class="nav-link {{ 'active' if request.endpoint == 'auth.home' else '' }}" href="{{ url_for('auth.home') }}"><span>⌂</span>Mi espacio</a>
       <a class="nav-link {{ 'active' if bp_nombre == 'tickets' else '' }}" href="{{ url_for('tickets.lista') }}"><span>▤</span>{{ 'Todos los tickets' if es_admin else 'Mis tickets' }}</a>
+      {% if puede_panel %}<a class="nav-link {{ 'active' if bp_nombre == 'panel' else '' }}" href="{{ url_for('panel.panel') }}"><span>◔</span>Panel</a>{% endif %}
       <a class="nav-link {{ 'active' if bp_nombre == 'catalogos' and ('equipo' in fn or fn == 'inventario') else '' }}" href="{{ url_for('catalogos.buscar_equipos') }}"><span>▦</span>Equipos</a>
       {% if es_admin %}
       <small class="nav-heading nav-gap">ADMINISTRACIÓN</small>
